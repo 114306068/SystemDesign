@@ -12,6 +12,7 @@
     <nav>
       <a href="index.html">演出查詢</a>
       <a href="slots.html" class="active">場地空檔</a>
+      <a href="merch.html">周邊預購</a>
       <a href="/docs" target="_blank">API 文件</a>
     </nav>
   </header>
@@ -46,11 +47,30 @@
           <p class="muted">${esc(s.venue.district)}｜容納 ${s.venue.capacity ?? '—'} 人
             ${s.allow_co_performance ? `｜<span class="tag">共演 ${s.max_performers} 組</span>` : ''}</p>
           ${s.apply_deadline ? `<p class="muted">申請截止 ${s.apply_deadline.replace('T', ' ').slice(0, 16)}</p>` : ''}
-          <button disabled title="3.3 受理預訂申請：待實作">申請此空檔</button>
+          ${applyButton(s)}
         </li>`).join('');
     }
+
+    // 3.3 申請：只有表演者能按；沒登入就引導去登入
+    let me = null;
+    function applyButton(s) {
+      if (!me) return '<a href="login.html">登入表演者帳號後可申請</a>';
+      if (me.role !== 'performer') return '<button disabled title="只有表演者帳號可以申請">申請此空檔</button>';
+      return `<button onclick="applySlot(${s.id})">申請此空檔</button>`;
+    }
+
+    async function applySlot(slotId) {
+      const message = prompt('給場地方的留言（選填）：例如樂團介紹、預計人數');
+      if (message === null) return; // 按了取消
+      try {
+        await api(`/api/slots/${slotId}/requests`, { method: 'POST', body: { message } });
+        alert('已送出申請！可以到「表演者後台」查看進度。');
+      } catch (e) {
+        alert(e.message);
+      }
+    }
     form.addEventListener('submit', ev => { ev.preventDefault(); run(); });
-    run();
+    meReady.then(m => { me = m; run(); });
   </script>
 </body>
 </html>

@@ -1,0 +1,228 @@
+package tw.gigradar.service;
+
+import static tw.gigradar.service.Errors.*;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.stream.Collectors;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tw.gigradar.dto.MatchRequestOut;
+import tw.gigradar.dto.MatchingDtos.ApplyRequest;
+import tw.gigradar.dto.MatchingDtos.MyRequestOut;
+import tw.gigradar.dto.MatchingDtos.MySlotOut;
+import tw.gigradar.dto.MatchingDtos.SlotCreate;
+import tw.gigradar.dto.SlotOut;
+import tw.gigradar.model.*;
+import tw.gigradar.model.enums.EventSource;
+import tw.gigradar.model.enums.MatchStatus;
+import tw.gigradar.model.enums.SlotStatus;
+import tw.gigradar.model.enums.UserRole;
+import tw.gigradar.repository.EventRepository;
+import tw.gigradar.repository.MatchRequestRepository;
+import tw.gigradar.repository.TransactionRepository;
+import tw.gigradar.repository.VenueSlotRepository;
+import tw.gigradar.security.AppUserDetails;
+
+/**
+ * 3.0 管理檔期與預訂。
+ *
+ * <pre>
+ * 3.1 場地方上架空檔（open）
+ * 3.3 表演者申請（pending）
+ * 3.4 場地方確認（accepted）→ 檔期額滿時改成 booked，其他申請自動婉拒
+ * 3.5 確認時建立演出（source_type = match）→ 通知追蹤者（2.3）→ 建立場租交易（5.1）
+ * </pre>
+ *
+ * 共演檔期（max_performers &gt; 1）：每確認一組就把該團加進同一場演出；成交場租 = 實際場租 ÷ 組數。
+ */
+@Service
+@Transactional
+public class MatchingService {
+
+    private final VenueSlotRepository slots;
+    private final MatchRequestRepository requests;
+    private final EventRepository events;
+    private final TransactionRepository transactions;
+    private final NotifyService notifyService;
+    private final BillingService billing;
+    private final Guard guard;
+
+    public MatchingService(VenueSlotRepository slots, MatchRequestRepository requests, EventRepository events,
+                           TransactionRepository transactions, NotifyService notifyService, BillingService billing,
+                           Guard guard) {
+        this.slots = slots;
+        this.requests = requests;
+        this.events = events;
+        this.transactions = transactions;
+        this.notifyService = notifyService;
+        this.billing = billing;
+        this.guard = guard;
+    }
+
+    @Transactional(readOnly = true)
+    public SlotOut get(Integer slotId) {
+        return SlotOut.from(findSlot(slotId));
+    }
+
+    // ---------- 3.1 場地方：上架 / 下架空檔 ----------
+
+    public SlotOut create(AppUserDetails me, SlotCreate req) {
+        Venue venue = guard.myApprovedVenue(me, req.venueId());
+        if (req.slotDate().isBefore(LocalDate.now())) throw badRequest("日期不能早於今天");
+        if (!req.endTime().isAfter(req.startTime())) throw badRequest("結束時間要晚於開始時間");
+        if (req.lastMinuteRent() != null && req.lastMinuteRent().compareTo(req.rent()) > 0) {
+            throw badRequest("即期優惠價不能高於原場租");
+        }
+        LocalDateTime start = req.slotDate().atTime(req.startTime());
+        if (req.applyDeadline() != null && req.applyDeadline().isAfter(start)) {
+            throw badRequest("申請截止時間要早於檔期開始");
+        }
+        int max = req.allowCoPerformance() ? (req.maxPerformers() == null ? 2 : req.maxPerformers()) : 1;
+        if (req.allowCoPerformance() && max < 2) throw badRequest("共演至少要 2 組");
+        if (slots.existsByVenueIdAndSlotDateAndStartTime(venue.getId(), req.slotDate(), req.startTime())) {
+            throw conflict("這個時段已經上架過了");
+        }
+        VenueSlot slot = new VenueSlot(venue, req.slotDate(), req.startTime(), req.endTime(), req.rent());
+        slot.setLastMinuteRent(req.lastMinuteRent());
+        slot.setApplyDeadline(req.applyDeadline());
+        slot.setAllowCoPerformance(req.allowCoPerformance());
+        slot.setMaxPerformers(max);
+        return SlotOut.from(slots.save(slot));
+    }
+
+    /** 下架：還在等待的申請一併婉拒。 */
+    public SlotOut close(AppUserDetails me, Integer slotId) {
+        VenueSlot slot = mySlot(me, slotId);
+        if (slot.getStatus() != SlotStatus.open) throw conflict("只有開放中的檔期可以下架");
+        slot.setStatus(SlotStatus.closed);
+        rejectPending(slot);
+        return SlotOut.from(slot);
+    }
+
+    @Transactional(readOnly = true)
+    public List<MySlotOut> mySlots(AppUserDetails me) {
+        guard.requireRole(me, UserRole.venue, "場地方");
+        return slots.findByVenueOwnerIdOrderBySlotDateAscStartTimeAsc(me.getId()).stream()
+                .map(s -> MySlotOut.from(s, requests.findBySlotIdOrderByCreatedAtAscIdAsc(s.getId())))
+                .toList();
+    }
+
+    /** 某檔期的申請：只有該場館的場地方能看（申請留言不公開）。 */
+    @Transactional(readOnly = true)
+    public List<MatchRequestOut> slotRequests(AppUserDetails me, Integer slotId) {
+        VenueSlot slot = mySlot(me, slotId);
+        return requests.findBySlotIdOrderByCreatedAtAscIdAsc(slot.getId()).stream().map(MatchRequestOut::from).toList();
+    }
+
+    // ---------- 3.3 表演者：申請 / 取消 ----------
+
+    public MyRequestOut apply(AppUserDetails me, Integer slotId, ApplyRequest req) {
+        Performer performer = guard.myPerformer(me);
+        VenueSlot slot = findSlot(slotId);
+        if (slot.getStatus() != SlotStatus.open) throw conflict("這個檔期已經不開放申請");
+        if (slot.getSlotDate().isBefore(LocalDate.now())) throw conflict("這個檔期已經過了");
+        if (slot.getApplyDeadline() != null && LocalDateTime.now().isAfter(slot.getApplyDeadline())) {
+            throw conflict("已經超過申請截止時間");
+        }
+        if (requests.existsBySlotIdAndPerformerId(slotId, performer.getId())) throw conflict("你已經申請過這個檔期了");
+        String message = req == null || req.message() == null || req.message().isBlank() ? null : req.message().strip();
+        return MyRequestOut.from(requests.save(new MatchRequest(slot, performer, message)), null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<MyRequestOut> myRequests(AppUserDetails me) {
+        Performer performer = guard.myPerformer(me);
+        return requests.findByPerformerIdOrderByCreatedAtDescIdDesc(performer.getId()).stream()
+                .map(r -> MyRequestOut.from(r, transactions.findByMatchRequestId(r.getId()).orElse(null)))
+                .toList();
+    }
+
+    public MyRequestOut cancel(AppUserDetails me, Integer requestId) {
+        Performer performer = guard.myPerformer(me);
+        MatchRequest r = requests.findById(requestId)
+                .filter(x -> x.getPerformer().getId().equals(performer.getId()))
+                .orElseThrow(() -> notFound("找不到這筆申請"));
+        if (r.getStatus() != MatchStatus.pending) throw conflict("只有等待中的申請可以取消");
+        r.setStatus(MatchStatus.cancelled);
+        r.setDecidedAt(LocalDateTime.now());
+        return MyRequestOut.from(r, null);
+    }
+
+    // ---------- 3.4 場地方：確認 / 婉拒，3.5 建立演出 ----------
+
+    public MatchRequestOut accept(AppUserDetails me, Integer requestId) {
+        MatchRequest r = pendingRequestOfMySlot(me, requestId);
+        VenueSlot slot = r.getSlot();
+        if (slot.getStatus() != SlotStatus.open) throw conflict("這個檔期已經額滿或下架");
+
+        BigDecimal share = slot.getEffectiveRent()
+                .divide(BigDecimal.valueOf(slot.getMaxPerformers()), 0, RoundingMode.HALF_UP);
+        r.setStatus(MatchStatus.accepted);
+        r.setFinalRent(share);
+        r.setDecidedAt(LocalDateTime.now());
+
+        Event event = addToEvent(slot, r.getPerformer());
+        if (requests.countBySlotIdAndStatus(slot.getId(), MatchStatus.accepted) >= slot.getMaxPerformers()) {
+            slot.setStatus(SlotStatus.booked);
+            rejectPending(slot); // 額滿了，其他人的申請自動婉拒
+        }
+        notifyService.notifyFollowers(event); // 2.3 通知追蹤這個表演者 / 場館 / 風格的人
+        billing.chargeMatch(r);               // 5.1 建立場租交易（表演者付款，平台抽成）
+        return MatchRequestOut.from(r);
+    }
+
+    public MatchRequestOut reject(AppUserDetails me, Integer requestId) {
+        MatchRequest r = pendingRequestOfMySlot(me, requestId);
+        r.setStatus(MatchStatus.rejected);
+        r.setDecidedAt(LocalDateTime.now());
+        return MatchRequestOut.from(r);
+    }
+
+    /** 3.5 第一組確認時建立演出；共演檔期之後確認的團加進同一場。 */
+    private Event addToEvent(VenueSlot slot, Performer performer) {
+        Event event = slot.getEvent();
+        if (event == null) {
+            if (events.existsByVenueIdAndEventDateAndStartTime(slot.getVenue().getId(), slot.getSlotDate(), slot.getStartTime())) {
+                throw conflict("這個場館在同一時段已經有其他演出");
+            }
+            event = new Event(performer.getName() + " 現場演出", slot.getVenue(), slot.getSlotDate(),
+                    slot.getStartTime(), EventSource.match);
+            event.setGenre(performer.getGenre());
+            event = events.save(event);
+            slot.setEvent(event);
+        }
+        event.getPerformers().add(performer);
+        if (event.getPerformers().size() > 1) {
+            event.setTitle(event.getPerformers().stream().map(Performer::getName).collect(Collectors.joining("、")) + " 共演");
+        }
+        return event;
+    }
+
+    private void rejectPending(VenueSlot slot) {
+        for (MatchRequest other : requests.findBySlotIdAndStatus(slot.getId(), MatchStatus.pending)) {
+            other.setStatus(MatchStatus.rejected);
+            other.setDecidedAt(LocalDateTime.now());
+        }
+    }
+
+    private MatchRequest pendingRequestOfMySlot(AppUserDetails me, Integer requestId) {
+        MatchRequest r = requests.findById(requestId).orElseThrow(() -> notFound("找不到這筆申請"));
+        guard.myApprovedVenue(me, r.getSlot().getVenue().getId());
+        if (r.getStatus() != MatchStatus.pending) throw conflict("這筆申請已經處理過了");
+        return r;
+    }
+
+    private VenueSlot mySlot(AppUserDetails me, Integer slotId) {
+        VenueSlot slot = findSlot(slotId);
+        guard.myApprovedVenue(me, slot.getVenue().getId());
+        return slot;
+    }
+
+    private VenueSlot findSlot(Integer slotId) {
+        return slots.findById(slotId).orElseThrow(() -> notFound("找不到這個檔期"));
+    }
+}

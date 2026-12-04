@@ -12,6 +12,7 @@
     <nav>
       <a href="index.html" class="active">演出查詢</a>
       <a href="slots.html">場地空檔</a>
+      <a href="merch.html">周邊預購</a>
       <a href="/docs" target="_blank">API 文件</a>
     </nav>
   </header>
@@ -41,8 +42,9 @@
       const events = await api('/api/events?' + params);
       document.getElementById('status').textContent = `共 ${events.length} 場演出`;
       document.getElementById('results').innerHTML = events.map(e => `
-        <li class="card">
-          <div class="date">${fmtDate(e.event_date)} ${e.start_time ? e.start_time.slice(0, 5) : ''}</div>
+        <li class="card${e.promoted ? ' promoted' : ''}">
+          <div class="date">${fmtDate(e.event_date)} ${e.start_time ? e.start_time.slice(0, 5) : ''}
+            ${e.promoted ? '<span class="badge promo">推廣</span>' : ''}</div>
           <h3>${esc(e.title)}</h3>
           <p>${e.performers.map(p => esc(p.name)).join('、')}</p>
           <p class="muted">${esc(e.venue.name)}｜${esc(e.venue.district)}${e.genre ? '｜' + esc(e.genre) : ''}</p>

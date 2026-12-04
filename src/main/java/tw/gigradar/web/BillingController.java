@@ -1,31 +1,33 @@
 package tw.gigradar.web;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.format.DateTimeParseException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+import tw.gigradar.dto.BillingDtos.CommissionRuleCreate;
+import tw.gigradar.dto.BillingDtos.MockPayRequest;
+import tw.gigradar.dto.BillingDtos.MonthlyReport;
+import tw.gigradar.dto.BillingDtos.PromotionCreate;
+import tw.gigradar.dto.BillingDtos.PromotionOut;
 import tw.gigradar.dto.CommissionRuleOut;
+import tw.gigradar.dto.TransactionOut;
 import tw.gigradar.model.enums.CommissionRuleType;
+import tw.gigradar.security.AppUserDetails;
 import tw.gigradar.service.BillingService;
+import tw.gigradar.service.Errors;
 
-/**
- * 5.0 結算抽成與推廣。
- *
- * <p>已完成：查詢目前生效的抽成規則。
- * <p>待實作：
- * <ul>
- *   <li>5.1 BillingService.calcCommission()：媒合成交 / 訂單付款時算抽成並寫入 transactions</li>
- *   <li>5.2 POST /api/promotions                 表演者購買付費曝光（NT$500）</li>
- *   <li>5.3 POST /api/payments/{txnId}/mock-pay  模擬金流回傳付款結果</li>
- *   <li>5.4 GET  /api/admin/reports/monthly      營運報表</li>
- * </ul>
- */
+/** 5.0 結算抽成與推廣（規則見 BillingService）。 */
 @RestController
-@RequestMapping("/api/admin")
+@RequestMapping("/api")
 @Tag(name = "5.0 帳務與推廣")
 public class BillingController {
 
@@ -35,7 +37,41 @@ public class BillingController {
         this.billing = billing;
     }
 
-    @GetMapping("/commission-rules/current")
+    // ---------- 5.3 付款 ----------
+
+    @GetMapping("/me/payments")
+    @Operation(summary = "我要付的帳單（場租、曝光費、周邊訂單）")
+    public List<TransactionOut> myPayments(@AuthenticationPrincipal AppUserDetails me) {
+        return billing.myPayments(me);
+    }
+
+    @PostMapping("/payments/{txnId}/mock-pay")
+    @Operation(summary = "5.3 模擬金流付款（success=false 模擬失敗）")
+    public TransactionOut mockPay(@AuthenticationPrincipal AppUserDetails me, @PathVariable int txnId,
+                                  @RequestBody(required = false) MockPayRequest req) {
+        boolean success = req == null || req.success() == null || req.success();
+        return billing.mockPay(me, txnId, success);
+    }
+
+    // ---------- 5.2 付費曝光 ----------
+
+    @PostMapping("/promotions")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "5.2 購買付費曝光（NT$500，付款後演出在查詢結果置頂）")
+    public PromotionOut buyPromotion(@AuthenticationPrincipal AppUserDetails me, @Valid @RequestBody PromotionCreate req) {
+        return billing.buyPromotion(me, req);
+    }
+
+    @GetMapping("/me/promotions")
+    @Operation(summary = "我買的付費曝光")
+    public List<PromotionOut> myPromotions(@AuthenticationPrincipal AppUserDetails me) {
+        return billing.myPromotions(me);
+    }
+
+    // ---------- 管理者 ----------
+
+    @GetMapping("/admin/commission-rules/current")
+    @Operation(summary = "目前生效的抽成規則（管理者）")
     public List<CommissionRuleOut> currentRules() {
         LocalDate today = LocalDate.now();
         return Arrays.stream(CommissionRuleType.values())
@@ -43,5 +79,26 @@ public class BillingController {
                 .flatMap(Optional::stream)
                 .map(CommissionRuleOut::from)
                 .toList();
+    }
+
+    @PostMapping("/admin/commission-rules")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "調整抽成比例（新增一筆，從生效日起適用，舊帳不變）")
+    public CommissionRuleOut addRule(@AuthenticationPrincipal AppUserDetails me,
+                                     @Valid @RequestBody CommissionRuleCreate req) {
+        return billing.addRule(me, req);
+    }
+
+    @GetMapping("/admin/reports/monthly")
+    @Operation(summary = "5.4 月營運報表")
+    public MonthlyReport monthlyReport(
+            @Parameter(description = "月份，例：2026-12（預設本月）") @RequestParam(required = false) String month) {
+        YearMonth ym;
+        try {
+            ym = month == null || month.isBlank() ? YearMonth.now() : YearMonth.parse(month);
+        } catch (DateTimeParseException e) {
+            throw Errors.badRequest("月份格式要像 2026-12");
+        }
+        return billing.monthlyReport(ym);
     }
 }

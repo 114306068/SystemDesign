@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>周邊預購｜Gig Radar</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Gig Radar <span>演出雷達</span></h1>
+    <nav>
+      <a href="index.html">演出查詢</a>
+      <a href="slots.html">場地空檔</a>
+      <a href="merch.html" class="active">周邊預購</a>
+      <a href="/docs" target="_blank">API 文件</a>
+    </nav>
+  </header>
+
+  <main>
+    <form id="pick">
+      <label>表演者 <select name="performer"></select></label>
+    </form>
+
+    <div class="panels" style="margin-top: 1.2rem">
+      <section class="panel">
+        <h2>商品</h2>
+        <ul id="products" class="list"></ul>
+      </section>
+
+      <section class="panel">
+        <h2>預購</h2>
+        <form id="order" class="stack">
+          <label>取貨場次（演出當天現場取貨）<select name="event_id" required></select></label>
+          <p id="total">合計 NT$0</p>
+          <button type="submit">送出預購</button>
+        </form>
+        <p id="order-msg" class="msg"></p>
+        <div id="pay"></div>
+      </section>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+  <script>
+    const $ = id => document.getElementById(id);
+    let products = [];
+
+    async function init() {
+      const performers = await api('/api/performers?has_products=true');
+      for (const p of performers) $('pick').performer.add(new Option(p.name, p.id));
+      const wanted = new URLSearchParams(location.search).get('performer');
+      if (wanted) $('pick').performer.value = wanted;
+      loadPerformer();
+    }
+
+    async function loadPerformer() {
+      const id = $('pick').performer.value;
+      const [list, events] = await Promise.all([
+        api(`/api/performers/${id}/products`), api(`/api/performers/${id}/events`)]);
+      products = list;
+      $('products').innerHTML = list.length ? list.map(p => `
+        <li><span><strong>${esc(p.name)}</strong> NT$${money(p.price)}<br>
+              <span class="muted">${esc(p.description ?? '')} 剩 ${p.stock} 件</span></span>
+            <input class="qty" type="number" min="0" max="${Math.min(20, p.stock)}" value="0"
+                   data-id="${p.id}" ${p.stock ? '' : 'disabled'} oninput="updateTotal()"></li>`).join('')
+        : emptyLi('這組表演者還沒有上架商品');
+      const sel = $('order').event_id;
+      sel.innerHTML = '';
+      for (const e of events) sel.add(new Option(`${fmtDate(e.event_date)} ${e.venue.name}`, e.id));
+      if (!events.length) sel.add(new Option('近期沒有演出，暫時不能預購', ''));
+      updateTotal();
+    }
+
+    function chosen() {
+      return [...document.querySelectorAll('.qty')]
+        .map(i => ({ product_id: Number(i.dataset.id), quantity: Number(i.value) }))
+        .filter(i => i.quantity > 0);
+    }
+
+    function updateTotal() {
+      const total = chosen().reduce((sum, i) => sum + i.quantity * products.find(p => p.id === i.product_id).price, 0);
+      $('total').textContent = `合計 NT$${money(total)}`;
+    }
+
+    $('pick').performer.addEventListener('change', () => { $('pay').innerHTML = ''; loadPerformer(); });
+
+    $('order').addEventListener('submit', async ev => {
+      ev.preventDefault();
+      const me = await meReady;
+      if (!me) { location.href = 'login.html'; return; }
+      try {
+        const order = await api('/api/orders', { method: 'POST', body: {
+          event_id: Number(ev.target.event_id.value), items: chosen() } });
+        showMsg($('order-msg'), `已建立訂單 #${order.id}，付款後就會拿到取貨碼`, true);
+        $('pay').innerHTML = paymentHtml(order.payment);
+        loadPerformer();
+      } catch (e) {
+        showMsg($('order-msg'), e.message);
+      }
+    });
+
+    // 付款後到我的帳號看取貨碼
+    function reloadAll() { location.href = 'account.html'; }
+
+    init();
+  </script>
+</body>
+</html>

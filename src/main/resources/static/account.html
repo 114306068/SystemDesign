@@ -12,6 +12,7 @@
     <nav>
       <a href="index.html">演出查詢</a>
       <a href="slots.html">場地空檔</a>
+      <a href="merch.html">周邊預購</a>
       <a href="/docs" target="_blank">API 文件</a>
     </nav>
   </header>
@@ -22,6 +23,12 @@
         <section class="panel">
           <h2>我的通知 <span id="unread" class="tag"></span></h2>
           <ul id="notifications" class="list"></ul>
+        </section>
+
+        <section class="panel">
+          <h2>我的周邊訂單</h2>
+          <ul id="orders" class="list"></ul>
+          <p class="muted">付款後會出現取貨碼，演出當天出示給表演者核銷。<a href="merch.html">去預購 →</a></p>
         </section>
 
         <section class="panel">
@@ -83,7 +90,33 @@
       fillProfile(me);
       loadFollows();
       loadNotifications();
+      loadOrders();
     });
+
+    // ---------- 我的周邊訂單（4.2）----------
+    function reloadAll() { loadOrders(); } // 付款後 app.js 會呼叫
+
+    async function loadOrders() {
+      const list = await api('/api/me/orders');
+      $('orders').innerHTML = list.length ? list.map(o => `
+        <li><span>
+            <strong>#${o.id} ${esc(o.performer.name)}</strong> ${badge(o.status, ORDER_LABEL)}<br>
+            ${o.items.map(i => `${esc(i.name)} × ${i.quantity}`).join('、')}　共 NT$${money(o.total_amount)}<br>
+            <span class="muted">取貨：${o.event ? `${fmtDate(o.event.event_date)} ${esc(o.event.venue.name)}` : '—'}</span>
+            ${o.pickup_code ? `<br>取貨碼 <span class="code">${esc(o.pickup_code)}</span>` : ''}
+          </span>
+          <span class="actions">
+            ${o.status === 'pending_payment' ? paymentHtml(o.payment)
+              + `<button class="secondary" onclick="cancelOrder(${o.id})">取消訂單</button>` : ''}
+          </span></li>`).join('')
+        : emptyLi('還沒有訂單');
+    }
+
+    async function cancelOrder(id) {
+      if (!confirm('確定取消這筆訂單？')) return;
+      try { await api(`/api/orders/${id}/cancel`, { method: 'POST' }); } catch (e) { alert(e.message); }
+      loadOrders();
+    }
 
     // ---------- 個人資料 ----------
     function ensureOption(select, value) {

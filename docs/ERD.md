@@ -146,3 +146,6 @@ erDiagram
 5. **抽成規則有歷史**：`commission_rules` 以 `effective_from` 保存每次調整，交易時把當下的比例存進 `transactions.commission_rate`，日後改規則不影響舊帳。
 6. **範疇外**：`orders.fulfillment` 保留 `shipping` 值，但宅配物流流程不實作；金流以 `transactions.payment_ref` 模擬。
 7. **登入與帳號**：四種角色共用 `users` 一張表，以 `role` 區分權限（Spring Security：`/api/admin/**` 限管理者、`/api/me/**` 需登入）。密碼只存 PBKDF2 雜湊；email 一律存小寫，登入不分大小寫。登入狀態存在伺服器 Session，「我的追蹤 / 通知」一律依登入者查詢，不從網址傳 user_id，避免看到別人的資料。
+8. **媒合成交一次寫三個地方**（3.4 → 3.5 → 2.3 → 5.1，同一個交易）：`match_requests.status = accepted` 並寫入 `final_rent`；第一組成交時建立 `events`（`source_type = match`）並記在 `venue_slots.event_id`，共演檔期後面成交的團加進同一場的 `event_performers`；接著通知追蹤者、建立一筆待付款的 `transactions`。檔期額滿（成交組數 = `max_performers`）時改成 `booked`，其餘申請自動婉拒。
+9. **付款與交易同一張表**：每筆要付的錢（場租、周邊訂單、曝光費）都是一筆 `transactions`，`gross_amount` 是付款金額、`commission_amount` 是其中平台的收入。付款人由交易類型決定（場租與曝光費是表演者、周邊是買家），不另存欄位。周邊訂單付款成功後 `orders.status` 才變成 `paid`、才顯示 `pickup_code`。
+10. **擁有權檢查**：網址規則（要登入、限管理者）在 Spring Security；「這筆資料是不是你的」要查資料庫才知道，集中在 `Guard`。查別人的訂單或帳單一律回 404，不透露資料存在。

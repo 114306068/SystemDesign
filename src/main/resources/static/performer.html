@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>表演者後台｜Gig Radar</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Gig Radar <span>演出雷達</span></h1>
+    <nav>
+      <a href="index.html">演出查詢</a>
+      <a href="slots.html">場地空檔</a>
+      <a href="merch.html">周邊預購</a>
+      <a href="/docs" target="_blank">API 文件</a>
+    </nav>
+  </header>
+
+  <main>
+    <!-- 還沒有表演者資料：先認領或建立 -->
+    <section id="setup" class="panel" hidden>
+      <h2>建立你的表演者資料</h2>
+      <p class="muted">平台上可能已經有爬蟲蒐集到的你的樂團，可以直接認領；找不到就建立新的。</p>
+      <div class="panels">
+        <form id="claim-form" class="stack">
+          <label>認領現有的表演者 <select name="performer_id"></select></label>
+          <button type="submit">認領</button>
+        </form>
+        <form id="create-form" class="stack">
+          <label>新表演者名稱 <input name="name" required maxlength="150"></label>
+          <label>音樂風格 <input name="genre" maxlength="50" placeholder="例：indie、jazz"></label>
+          <button type="submit">建立</button>
+        </form>
+      </div>
+      <p id="setup-msg" class="msg"></p>
+    </section>
+
+    <div id="dashboard" hidden>
+      <h2 id="title"></h2>
+      <div class="panels">
+        <div>
+          <section class="panel">
+            <h2>3.3 我的檔期申請</h2>
+            <ul id="requests" class="list"></ul>
+            <p class="muted">到 <a href="slots.html">場地空檔</a> 申請檔期；場地方確認後會自動建立演出並通知追蹤者，再付場租即可。</p>
+          </section>
+
+          <section class="panel">
+            <h2>4.3 取貨核銷</h2>
+            <form id="pickup-form">
+              <label>取貨碼 <input name="pickup_code" required placeholder="觀眾出示的 8 碼" style="text-transform: uppercase"></label>
+              <button type="submit">核銷</button>
+            </form>
+            <p id="pickup-msg" class="msg"></p>
+            <form id="list-form" style="margin-top: .6rem">
+              <label>演出場次 <select name="event"></select></label>
+              <button type="submit" class="secondary">看取貨清單</button>
+            </form>
+            <ul id="pickup-list" class="list"></ul>
+          </section>
+
+          <section class="panel">
+            <h2>5.2 付費曝光（NT$500）</h2>
+            <p class="muted">付款後，你的演出在「演出查詢」會排在最前面並標示「推廣」。</p>
+            <form id="promo-form">
+              <label>推廣場次 <select name="event_id"><option value="">我所有的演出</option></select></label>
+              <label>開始 <input type="date" name="start_date" required></label>
+              <label>結束 <input type="date" name="end_date" required></label>
+              <button type="submit">購買</button>
+            </form>
+            <p id="promo-msg" class="msg"></p>
+            <ul id="promos" class="list"></ul>
+          </section>
+        </div>
+
+        <div>
+          <section class="panel">
+            <h2>4.1 我的商品</h2>
+            <ul id="products" class="list"></ul>
+            <form id="product-form" class="stack" style="margin-top: .8rem">
+              <label>商品名稱 <input name="name" required maxlength="150"></label>
+              <label>說明 <input name="description" maxlength="2000"></label>
+              <label>價格 <input type="number" name="price" min="1" required></label>
+              <label>庫存 <input type="number" name="stock" min="0" required></label>
+              <button type="submit">上架</button>
+            </form>
+            <p id="product-msg" class="msg"></p>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+  <script>
+    const $ = id => document.getElementById(id);
+    let performer = null;
+    let products = [];
+
+    requireRole('performer').then(me => me && start());
+
+    async function start() {
+      try {
+        performer = await api('/api/me/performer');
+      } catch (e) {
+        if (e.status !== 404) throw e;
+        return showSetup();
+      }
+      $('setup').hidden = true;
+      $('dashboard').hidden = false;
+      $('title').textContent = `🎸 ${performer.name}${performer.genre ? '（' + performer.genre + '）' : ''}`;
+      const today = new Date().toISOString().slice(0, 10);
+      $('promo-form').start_date.value = today;
+      $('promo-form').end_date.value = today;
+      const events = await api(`/api/performers/${performer.id}/events`);
+      for (const e of events) {
+        const label = `${fmtDate(e.event_date)} ${e.venue.name}`;
+        $('list-form').event.add(new Option(label, e.id));
+        $('promo-form').event_id.add(new Option(label, e.id));
+      }
+      reloadAll();
+    }
+
+    function reloadAll() {
+      loadRequests();
+      loadProducts();
+      loadPromos();
+    }
+
+    // ---------- 認領 / 建立 ----------
+    async function showSetup() {
+      $('setup').hidden = false;
+      const sel = $('claim-form').performer_id;
+      for (const p of await api('/api/performers')) sel.add(new Option(p.name, p.id));
+    }
+    onSubmit('claim-form', 'setup-msg', async f => {
+      await api('/api/me/performer', { method: 'POST', body: { performer_id: Number(f.performer_id.value) } });
+      start();
+    }, '認領成功');
+    onSubmit('create-form', 'setup-msg', async f => {
+      await api('/api/me/performer', { method: 'POST', body: formBody(f) });
+      start();
+    }, '建立成功');
+
+    // ---------- 3.3 申請 ----------
+    async function loadRequests() {
+      const list = await api('/api/me/requests');
+      $('requests').innerHTML = list.length ? list.map(r => `
+        <li><span>
+            <strong>${fmtDate(r.slot.slot_date)} ${esc(r.slot.venue.name)}</strong> ${badge(r.status, MATCH_LABEL)}<br>
+            <span class="muted">${r.slot.start_time.slice(0, 5)}–${r.slot.end_time.slice(0, 5)}
+              ${r.final_rent != null ? `｜成交場租 NT$${money(r.final_rent)}` : `｜場租 NT$${money(r.slot.effective_rent)}`}
+              ${r.event_id ? `｜<a href="index.html">演出已上架</a>` : ''}</span>
+          </span>
+          <span class="actions">
+            ${r.status === 'pending' ? `<button class="secondary" onclick="cancelRequest(${r.id})">取消申請</button>` : ''}
+            ${paymentHtml(r.payment)}
+          </span></li>`).join('')
+        : emptyLi('還沒有申請任何檔期');
+    }
+
+    async function cancelRequest(id) {
+      if (!confirm('確定取消這筆申請？')) return;
+      try { await api(`/api/requests/${id}/cancel`, { method: 'POST' }); } catch (e) { alert(e.message); }
+      loadRequests();
+    }
+
+    // ---------- 4.1 商品 ----------
+    async function loadProducts() {
+      products = await api('/api/me/products');
+      $('products').innerHTML = products.length ? products.map(p => `
+        <li><span><strong>${esc(p.name)}</strong> NT$${money(p.price)}
+              ${p.active ? '' : '<span class="badge closed">已下架</span>'}<br>
+              <span class="muted">庫存 ${p.stock} 件</span></span>
+          <span class="actions">
+            <button class="secondary" onclick="restock(${p.id})">改庫存</button>
+            <button class="secondary" onclick="toggleActive(${p.id})">${p.active ? '下架' : '重新上架'}</button>
+          </span></li>`).join('')
+        : emptyLi('還沒有商品');
+    }
+
+    async function updateProduct(p, changes) {
+      try {
+        await api(`/api/products/${p.id}`, { method: 'PUT', body: {
+          name: p.name, description: p.description, price: p.price, stock: p.stock,
+          image_url: p.image_url, active: p.active, ...changes } });
+      } catch (e) { alert(e.message); }
+      loadProducts();
+    }
+
+    function restock(id) {
+      const p = products.find(x => x.id === id);
+      const stock = prompt(`「${p.name}」新的庫存數量：`, p.stock);
+      if (stock !== null) updateProduct(p, { stock: Number(stock) });
+    }
+
+    function toggleActive(id) {
+      const p = products.find(x => x.id === id);
+      updateProduct(p, { active: !p.active });
+    }
+
+    onSubmit('product-form', 'product-msg', async f => {
+      await api(`/api/performers/${performer.id}/products`, { method: 'POST', body: formBody(f) });
+      f.reset();
+      loadProducts();
+    }, '已上架');
+
+    // ---------- 4.3 取貨 ----------
+    $('pickup-form').addEventListener('submit', async ev => {
+      ev.preventDefault();
+      const f = ev.target;
+      try {
+        const o = await api('/api/orders/pickup', { method: 'POST', body: { pickup_code: f.pickup_code.value } });
+        f.reset();
+        const items = o.items.map(i => `${i.name} × ${i.quantity}`).join('、');
+        showMsg($('pickup-msg'), `核銷成功，請交付給 ${o.buyer_name}：${items}`, true);
+        if ($('list-form').event.value) showPickupList();
+      } catch (e) {
+        showMsg($('pickup-msg'), e.message);
+      }
+    });
+
+    async function showPickupList() {
+      try {
+        const list = await api(`/api/events/${$('list-form').event.value}/pickup-list`);
+        $('pickup-list').innerHTML = list.length ? list.map(o => `
+          <li><span>${esc(o.buyer_name)}：${o.items.map(i => `${esc(i.name)} × ${i.quantity}`).join('、')}<br>
+                <span class="code">${esc(o.pickup_code)}</span></span>
+              ${badge(o.status, ORDER_LABEL)}</li>`).join('')
+          : emptyLi('這場還沒有已付款的預購');
+      } catch (e) { alert(e.message); }
+    }
+    $('list-form').addEventListener('submit', ev => { ev.preventDefault(); showPickupList(); });
+
+    // ---------- 5.2 付費曝光 ----------
+    async function loadPromos() {
+      const list = await api('/api/me/promotions');
+      $('promos').innerHTML = list.map(p => `
+        <li><span>${esc(p.event_title ?? '所有演出')}<br>
+              <span class="muted">${p.start_date} ～ ${p.end_date}</span></span>
+            <span class="actions">${paymentHtml(p.payment)}</span></li>`).join('');
+    }
+
+    onSubmit('promo-form', 'promo-msg', async f => {
+      const body = formBody(f);
+      if (body.event_id) body.event_id = Number(body.event_id);
+      await api('/api/promotions', { method: 'POST', body });
+      loadPromos();
+    }, '已建立，付款後生效');
+  </script>
+</body>
+</html>

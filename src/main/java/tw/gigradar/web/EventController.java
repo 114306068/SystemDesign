@@ -5,6 +5,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import java.time.LocalDate;
+import java.util.Comparator;
 import java.util.List;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import tw.gigradar.dto.EventOut;
 import tw.gigradar.repository.EventRepository;
+import tw.gigradar.service.BillingService;
 
 /** 2.0 查詢與追蹤演出 —— 2.1 查詢演出。 */
 @RestController
@@ -25,9 +27,11 @@ import tw.gigradar.repository.EventRepository;
 public class EventController {
 
     private final EventRepository events;
+    private final BillingService billing;
 
-    public EventController(EventRepository events) {
+    public EventController(EventRepository events, BillingService billing) {
         this.events = events;
+        this.billing = billing;
     }
 
     @GetMapping
@@ -44,7 +48,12 @@ public class EventController {
         var spec = EventSpecs.searchEvents(dateFrom != null ? dateFrom : LocalDate.now(), dateTo, district, venueId,
                 performer, genre, q);
         var page = PageRequest.of(0, limit, Sort.by("eventDate", "startTime"));
-        return events.findAll(spec, page).map(EventOut::from).getContent();
+        // 5.2 付費曝光中的演出排到最前面（其餘維持日期順序）
+        var promoted = billing.promotedToday();
+        return events.findAll(spec, page).stream()
+                .map(e -> EventOut.from(e, promoted.test(e)))
+                .sorted(Comparator.comparing(EventOut::promoted).reversed())
+                .toList();
     }
 
     @GetMapping("/{eventId}")

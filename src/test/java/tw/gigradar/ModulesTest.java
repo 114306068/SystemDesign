@@ -1,0 +1,383 @@
+package tw.gigradar;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.ResultMatcher;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.annotation.Transactional;
+import tw.gigradar.repository.NotificationRepository;
+import tw.gigradar.task.DemoData;
+
+/**
+ * 場館認領審核、3.0 媒合、4.0 周邊預購、5.0 抽成與推廣。
+ * 每個測試用示範帳號登入，走完整個流程（測試結束自動復原）。
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+@Transactional
+class ModulesTest {
+
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper json;
+    @Autowired DemoData demoData;
+    @Autowired NotificationRepository notifications;
+
+    MockHttpSession audience, band, venue, venue2, admin;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        demoData.seed();
+        audience = login("audience@demo.tw");
+        band = login("band@demo.tw");
+        venue = login("venue@demo.tw");
+        venue2 = login("venue2@demo.tw");
+        admin = login("admin@demo.tw");
+    }
+
+    // ---------- 小工具 ----------
+
+    private MockHttpSession login(String email) throws Exception {
+        var r = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).with(csrf())
+                        .content(json.writeValueAsString(Map.of("email", email, "password", DemoData.PASSWORD))))
+                .andExpect(status().isOk());
+        return (MockHttpSession) r.andReturn().getRequest().getSession(false);
+    }
+
+    private JsonNode call(MockHttpSession who, MockHttpServletRequestBuilder req, Object body, ResultMatcher expect)
+            throws Exception {
+        if (who != null) req.session(who);
+        if (body != null) req.contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body));
+        ResultActions r = mvc.perform(req.with(csrf())).andExpect(expect);
+        String s = r.andReturn().getResponse().getContentAsString();
+        return s.isEmpty() ? null : json.readTree(s);
+    }
+
+    /** GET 並預期 200 */
+    private JsonNode fetch(MockHttpSession who, String url) throws Exception {
+        return call(who, get(url), null, status().isOk());
+    }
+
+    /** POST JSON 並檢查狀態碼 */
+    private JsonNode send(MockHttpSession who, String url, Object body, ResultMatcher expect) throws Exception {
+        return call(who, post(url), body, expect);
+    }
+
+    private static int idOf(JsonNode array, String field, String value) {
+        for (JsonNode n : (Iterable<JsonNode>) array::elements) {
+            if (n.at(field).asText().equals(value)) return n.get("id").asInt();
+        }
+        throw new AssertionError("找不到 " + field + "=" + value);
+    }
+
+    // ---------- 場館認領與審核 ----------
+
+    @Test
+    void venueClaimNeedsAdminApproval() throws Exception {
+        int gongguan = idOf(fetch(null, "/api/venues"), "/name", "公館地下室");
+        // 公館地下室已經是 venue2 申請中，別人不能再申請
+        send(venue, "/api/venues/" + gongguan + "/claim", null, status().isConflict());
+
+        // 審核前不能上架空檔
+        Map<String, Object> slot = Map.of("venue_id", gongguan, "slot_date", LocalDate.now().plusDays(20).toString(),
+                "start_time", "19:00", "end_time", "22:00", "rent", 10000);
+        send(venue2, "/api/slots", slot, status().isForbidden());
+
+        // 只有管理者能審核
+        send(venue2, "/api/admin/venues/" + gongguan + "/approve", null, status().isForbidden());
+        JsonNode pending = fetch(admin, "/api/admin/venue-claims");
+        assertThat(pending.findValuesAsText("owner_email")).contains("venue2@demo.tw");
+        send(admin, "/api/admin/venues/" + gongguan + "/approve", null, status().isOk());
+
+        // 通過後就能上架
+        JsonNode created = send(venue2, "/api/slots", slot, status().isCreated());
+        assertThat(created.get("status").asText()).isEqualTo("open");
+        send(venue2, "/api/slots", slot, status().isConflict()); // 同時段不能重複上架
+    }
+
+    @Test
+    void venueOwnerRegistersNewVenue() throws Exception {
+        JsonNode v = send(venue, "/api/me/venues",
+                Map.of("name", "新場館 Live", "district", "松山區", "capacity", 150), status().isCreated());
+        assertThat(v.get("claim_status").asText()).isEqualTo("pending");
+        assertThat(fetch(venue, "/api/me/venues").findValuesAsText("name")).contains("新場館 Live", "北岸 Live House");
+        send(audience, "/api/me/venues", Map.of("name", "觀眾的場館", "district", "中山區"), status().isForbidden());
+    }
+
+    @Test
+    void performerCreatesOrClaimsProfile() throws Exception {
+        MockHttpSession newBand = registerPerformer("newband@demo.tw");
+        call(newBand, get("/api/me/performer"), null, status().isNotFound());
+        // 還沒建立表演者資料就不能申請檔期
+        int slotId = fetch(null, "/api/slots").get(0).get("id").asInt();
+        send(newBand, "/api/slots/" + slotId + "/requests", Map.of(), status().isForbidden());
+
+        // 霧島已被 band@demo.tw 認領
+        int kirishima = idOf(fetch(null, "/api/performers"), "/name", "霧島樂隊");
+        send(newBand, "/api/me/performer", Map.of("performer_id", kirishima), status().isConflict());
+
+        int folk = idOf(fetch(null, "/api/performers"), "/name", "小島民謠社");
+        JsonNode mine = send(newBand, "/api/me/performer", Map.of("performer_id", folk), status().isCreated());
+        assertThat(mine.get("name").asText()).isEqualTo("小島民謠社");
+        send(newBand, "/api/me/performer", Map.of("name", "第二團"), status().isConflict()); // 一個帳號一團
+    }
+
+    private MockHttpSession registerPerformer(String email) throws Exception {
+        var r = mvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON).with(csrf())
+                        .content(json.writeValueAsString(Map.of("email", email, "password", "password123",
+                                "display_name", "新樂團", "role", "performer"))))
+                .andExpect(status().isCreated());
+        return (MockHttpSession) r.andReturn().getRequest().getSession(false);
+    }
+
+    // ---------- 3.0 媒合 ----------
+
+    @Test
+    void acceptRequestCreatesEventNotifiesFollowersAndBillsRent() throws Exception {
+        JsonNode mySlots = fetch(venue, "/api/me/slots");
+        JsonNode slot = mySlots.get(0);
+        JsonNode request = slot.get("requests").get(0);
+        assertThat(request.get("status").asText()).isEqualTo("pending");
+        int requestId = request.get("id").asInt();
+
+        // 申請留言只有場地方看得到
+        call(null, get("/api/slots/" + slot.at("/slot/id").asInt() + "/requests"), null,
+                status().isUnauthorized());
+        call(band, get("/api/slots/" + slot.at("/slot/id").asInt() + "/requests"), null,
+                status().isForbidden());
+
+        long before = notifications.count();
+        send(band, "/api/requests/" + requestId + "/accept", null, status().isForbidden()); // 表演者不能自己確認
+        JsonNode accepted = send(venue, "/api/requests/" + requestId + "/accept", null, status().isOk());
+        assertThat(accepted.get("status").asText()).isEqualTo("accepted");
+        assertThat(accepted.get("final_rent").asInt()).isEqualTo(18000); // 即期優惠價
+        send(venue, "/api/requests/" + requestId + "/accept", null, status().isConflict());
+
+        // 3.5 建立演出：查得到，檔期變成 booked
+        JsonNode after = fetch(venue, "/api/me/slots").get(0);
+        assertThat(after.at("/slot/status").asText()).isEqualTo("booked");
+        JsonNode event = fetch(null, "/api/events/" + after.get("event_id").asInt());
+        assertThat(event.get("source_type").asText()).isEqualTo("match");
+        assertThat(event.findValuesAsText("name")).contains("霧島樂隊");
+
+        // 2.3 示範觀眾追蹤霧島 → 收到通知
+        assertThat(notifications.count()).isGreaterThan(before);
+
+        // 5.1 表演者收到場租帳單，平台抽 10%
+        JsonNode myRequest = fetch(band, "/api/me/requests").get(0);
+        assertThat(myRequest.at("/payment/gross_amount").asInt()).isEqualTo(18000);
+        assertThat(myRequest.at("/payment/commission_amount").asInt()).isEqualTo(1800);
+        assertThat(myRequest.at("/payment/payment_status").asText()).isEqualTo("pending");
+    }
+
+    @Test
+    void coPerformanceSlotSplitsRentAndJoinsOneEvent() throws Exception {
+        // 公館地下室的共演空檔先核准給 venue2
+        int gongguan = idOf(fetch(null, "/api/venues"), "/name", "公館地下室");
+        send(admin, "/api/admin/venues/" + gongguan + "/approve", null, status().isOk());
+        JsonNode slot = fetch(venue2, "/api/me/slots").get(0).get("slot");
+        assertThat(slot.get("max_performers").asInt()).isEqualTo(2);
+        int slotId = slot.get("id").asInt();
+
+        MockHttpSession folk = registerPerformer("folk@demo.tw");
+        send(folk, "/api/me/performer", Map.of("name", "新民謠團", "genre", "folk"), status().isCreated());
+
+        int r1 = send(band, "/api/slots/" + slotId + "/requests", Map.of("message", "想共演"), status().isCreated()).get("id").asInt();
+        send(band, "/api/slots/" + slotId + "/requests", Map.of(), status().isConflict()); // 不能重複申請
+        int r2 = send(folk, "/api/slots/" + slotId + "/requests", Map.of(), status().isCreated()).get("id").asInt();
+
+        JsonNode a1 = send(venue2, "/api/requests/" + r1 + "/accept", null, status().isOk());
+        assertThat(a1.get("final_rent").asInt()).isEqualTo(4000); // 即期 8000 ÷ 2 組
+        assertThat(fetch(null, "/api/slots/" + slotId).get("status").asText()).isEqualTo("open"); // 還差一組
+        send(venue2, "/api/requests/" + r2 + "/accept", null, status().isOk());
+
+        JsonNode mine = fetch(venue2, "/api/me/slots").get(0);
+        assertThat(mine.at("/slot/status").asText()).isEqualTo("booked");
+        JsonNode event = fetch(null, "/api/events/" + mine.get("event_id").asInt());
+        assertThat(event.get("performers")).hasSize(2);
+        assertThat(event.get("title").asText()).endsWith("共演");
+    }
+
+    @Test
+    void performerCancelsAndVenueRejectsOrCloses() throws Exception {
+        int requestId = fetch(band, "/api/me/requests").get(0).get("id").asInt();
+        send(band, "/api/requests/" + requestId + "/cancel", null, status().isOk());
+        send(venue, "/api/requests/" + requestId + "/accept", null, status().isConflict());
+
+        int othersSlot = idOf(fetch(null, "/api/slots"), "/venue/name", "信義聲響廳");
+        send(venue, "/api/slots/" + othersSlot + "/close", null, status().isForbidden()); // 不是 venue 的檔期
+        int ownSlot = fetch(venue, "/api/me/slots").get(0).at("/slot/id").asInt();
+        send(venue, "/api/slots/" + ownSlot + "/close", null, status().isOk());
+        send(band, "/api/slots/" + ownSlot + "/requests", Map.of(), status().isConflict()); // 下架後不能申請
+    }
+
+    @Test
+    void slotValidation() throws Exception {
+        int northShore = idOf(fetch(null, "/api/venues"), "/name", "北岸 Live House");
+        String day = LocalDate.now().plusDays(30).toString();
+        send(venue, "/api/slots", Map.of("venue_id", northShore, "slot_date", day, "start_time", "22:00",
+                "end_time", "19:00", "rent", 10000), status().isBadRequest());
+        send(venue, "/api/slots", Map.of("venue_id", northShore, "slot_date", day, "start_time", "19:00",
+                "end_time", "22:00", "rent", 10000, "last_minute_rent", 20000), status().isBadRequest());
+        send(venue, "/api/slots", Map.of("venue_id", northShore, "slot_date", LocalDate.now().minusDays(1).toString(),
+                "start_time", "19:00", "end_time", "22:00", "rent", 10000), status().isBadRequest());
+        int other = idOf(fetch(null, "/api/venues"), "/name", "西門回聲");
+        send(venue, "/api/slots", Map.of("venue_id", other, "slot_date", day, "start_time", "19:00",
+                "end_time", "22:00", "rent", 10000), status().isForbidden());
+    }
+
+    // ---------- 4.0 周邊預購 ----------
+
+    @Test
+    void preorderPayAndPickup() throws Exception {
+        int kirishima = idOf(fetch(null, "/api/performers"), "/name", "霧島樂隊");
+        JsonNode products = fetch(null, "/api/performers/" + kirishima + "/products");
+        int shirt = idOf(products, "/name", "霧島 巡演 T-shirt");
+        int stockBefore = products.get(0).get("stock").asInt();
+        int eventId = fetch(null, "/api/performers/" + kirishima + "/events").get(0).get("id").asInt();
+
+        JsonNode order = send(audience, "/api/orders",
+                Map.of("event_id", eventId, "items", List.of(Map.of("product_id", shirt, "quantity", 2))),
+                status().isCreated());
+        assertThat(order.get("status").asText()).isEqualTo("pending_payment");
+        assertThat(order.get("total_amount").asInt()).isEqualTo(1300);
+        assertThat(order.get("pickup_code").isNull()).isTrue(); // 付款前看不到取貨碼
+        assertThat(fetch(null, "/api/performers/" + kirishima + "/products").get(0).get("stock").asInt())
+                .isEqualTo(stockBefore - 2);
+
+        // 5.3 模擬付款：失敗一次再成功
+        int txnId = order.at("/payment/id").asInt();
+        send(band, "/api/payments/" + txnId + "/mock-pay", Map.of(), status().isNotFound()); // 不是他的帳單
+        JsonNode failed = send(audience, "/api/payments/" + txnId + "/mock-pay", Map.of("success", false), status().isOk());
+        assertThat(failed.get("payment_status").asText()).isEqualTo("failed");
+        JsonNode paid = send(audience, "/api/payments/" + txnId + "/mock-pay", Map.of(), status().isOk());
+        assertThat(paid.get("payment_status").asText()).isEqualTo("paid");
+        assertThat(paid.get("commission_amount").asInt()).isEqualTo(130);
+
+        JsonNode myOrder = fetch(audience, "/api/me/orders").get(0);
+        assertThat(myOrder.get("status").asText()).isEqualTo("paid");
+        String code = myOrder.get("pickup_code").asText();
+        assertThat(code).hasSize(8);
+
+        // 4.3 表演者看取貨清單、核銷
+        JsonNode list = fetch(band, "/api/events/" + eventId + "/pickup-list");
+        assertThat(list.findValuesAsText("pickup_code")).contains(code, "DEMO2345");
+        call(audience, get("/api/events/" + eventId + "/pickup-list"), null, status().isForbidden());
+        send(band, "/api/orders/pickup", Map.of("pickup_code", code.toLowerCase()), status().isOk());
+        send(band, "/api/orders/pickup", Map.of("pickup_code", code), status().isConflict());
+        send(band, "/api/orders/pickup", Map.of("pickup_code", "NOPE0000"), status().isNotFound());
+    }
+
+    @Test
+    void orderRules() throws Exception {
+        int kirishima = idOf(fetch(null, "/api/performers"), "/name", "霧島樂隊");
+        int blueTrio = idOf(fetch(null, "/api/performers"), "/name", "藍調三重奏");
+        int shirt = fetch(null, "/api/performers/" + kirishima + "/products").get(0).get("id").asInt();
+        int bag = fetch(null, "/api/performers/" + blueTrio + "/products").get(0).get("id").asInt();
+        int kirishimaEvent = fetch(null, "/api/performers/" + kirishima + "/events").get(0).get("id").asInt();
+        int blueEvent = fetch(null, "/api/performers/" + blueTrio + "/events").get(0).get("id").asInt();
+
+        send(audience, "/api/orders", Map.of("event_id", kirishimaEvent,
+                "items", List.of(Map.of("product_id", shirt, "quantity", 1), Map.of("product_id", bag, "quantity", 1))),
+                status().isBadRequest()); // 不同表演者
+        send(audience, "/api/orders", Map.of("event_id", blueEvent,
+                "items", List.of(Map.of("product_id", shirt, "quantity", 1))), status().isBadRequest()); // 不是他的演出
+        send(audience, "/api/orders", Map.of("event_id", kirishimaEvent,
+                "items", List.of(Map.of("product_id", shirt, "quantity", 20), Map.of("product_id", shirt, "quantity", 20))),
+                status().isConflict()); // 合併後 40 件 > 庫存 39
+        send(audience, "/api/orders", Map.of("event_id", kirishimaEvent, "items", List.of()), status().isBadRequest());
+
+        // 取消未付款訂單會補回庫存
+        JsonNode order = send(audience, "/api/orders", Map.of("event_id", kirishimaEvent,
+                "items", List.of(Map.of("product_id", shirt, "quantity", 3))), status().isCreated());
+        int stock = fetch(null, "/api/performers/" + kirishima + "/products").get(0).get("stock").asInt();
+        send(audience, "/api/orders/" + order.get("id").asInt() + "/cancel", null, status().isOk());
+        assertThat(fetch(null, "/api/performers/" + kirishima + "/products").get(0).get("stock").asInt()).isEqualTo(stock + 3);
+        send(audience, "/api/payments/" + order.at("/payment/id").asInt() + "/mock-pay", Map.of(), status().isConflict());
+    }
+
+    @Test
+    void performerManagesProducts() throws Exception {
+        int kirishima = idOf(fetch(null, "/api/performers"), "/name", "霧島樂隊");
+        int blueTrio = idOf(fetch(null, "/api/performers"), "/name", "藍調三重奏");
+        Map<String, Object> poster = Map.of("name", "簽名海報", "price", 300, "stock", 10);
+        send(band, "/api/performers/" + blueTrio + "/products", poster, status().isForbidden());
+        JsonNode created = send(band, "/api/performers/" + kirishima + "/products", poster, status().isCreated());
+        send(band, "/api/performers/" + kirishima + "/products", Map.of("name", "", "price", 0, "stock", -1),
+                status().isBadRequest());
+
+        // 下架後公開列表看不到，自己的列表看得到
+        call(band, put("/api/products/" + created.get("id").asInt()),
+                Map.of("name", "簽名海報", "price", 300, "stock", 10, "active", false), status().isOk());
+        assertThat(fetch(null, "/api/performers/" + kirishima + "/products").findValuesAsText("name")).doesNotContain("簽名海報");
+        assertThat(fetch(band, "/api/me/products").findValuesAsText("name")).contains("簽名海報");
+    }
+
+    // ---------- 5.0 抽成、曝光、報表 ----------
+
+    @Test
+    void promotionPutsEventsOnTopAfterPayment() throws Exception {
+        String today = LocalDate.now().toString();
+        int folkEvent = idOf(fetch(null, "/api/events"), "/title", "小島民謠社 現場演出");
+        send(band, "/api/promotions", Map.of("event_id", folkEvent, "start_date", today, "end_date", today),
+                status().isForbidden()); // 不是自己的演出
+        send(band, "/api/promotions", Map.of("start_date", today, "end_date", LocalDate.now().plusDays(40).toString()),
+                status().isBadRequest()); // 超過 30 天
+
+        JsonNode promo = send(band, "/api/promotions",
+                Map.of("start_date", today, "end_date", LocalDate.now().plusDays(6).toString()), status().isCreated());
+        assertThat(promo.at("/payment/gross_amount").asInt()).isEqualTo(500);
+        JsonNode first = fetch(null, "/api/events").get(0);
+        assertThat(first.get("promoted").asBoolean()).isFalse(); // 還沒付款不生效
+
+        send(band, "/api/payments/" + promo.at("/payment/id").asInt() + "/mock-pay", Map.of(), status().isOk());
+        JsonNode events = fetch(null, "/api/events");
+        assertThat(events.get(0).get("promoted").asBoolean()).isTrue();
+        assertThat(events.get(0).findValuesAsText("name")).contains("霧島樂隊");
+        assertThat(fetch(band, "/api/me/payments").findValuesAsText("payment_status")).contains("paid");
+    }
+
+    @Test
+    void adminRulesAndMonthlyReport() throws Exception {
+        send(admin, "/api/admin/commission-rules", Map.of("rule_type", "merch", "rate", 0.15,
+                "effective_from", LocalDate.now().minusDays(1).toString()), status().isBadRequest());
+        send(admin, "/api/admin/commission-rules", Map.of("rule_type", "merch", "rate", 0.9,
+                "effective_from", LocalDate.now().toString()), status().isBadRequest());
+        send(admin, "/api/admin/commission-rules", Map.of("rule_type", "merch", "rate", 0.15,
+                "effective_from", LocalDate.now().toString()), status().isCreated());
+        send(audience, "/api/admin/commission-rules", Map.of("rule_type", "merch", "rate", 0.15,
+                "effective_from", LocalDate.now().toString()), status().isForbidden());
+
+        JsonNode rules = fetch(admin, "/api/admin/commission-rules/current");
+        for (JsonNode r : (Iterable<JsonNode>) rules::elements) {
+            if (r.get("rule_type").asText().equals("merch")) assertThat(r.get("rate").decimalValue()).isEqualByComparingTo("0.15");
+        }
+
+        // 示範資料有一筆已付款的周邊訂單：1050 元，平台收入 105
+        JsonNode report = fetch(admin, "/api/admin/reports/monthly");
+        assertThat(report.get("rows")).hasSize(3);
+        assertThat(report.get("total_gross").asInt()).isEqualTo(1050);
+        assertThat(report.get("total_commission").asInt()).isEqualTo(105);
+        call(admin, get("/api/admin/reports/monthly?month=12-2026"), null, status().isBadRequest());
+        call(venue, get("/api/admin/reports/monthly"), null, status().isForbidden());
+    }
+}

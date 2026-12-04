@@ -32,8 +32,17 @@ macOS / Linux 把 `.\mvnw` 換成 `./mvnw`、`copy` 換成 `cp`。
 
 - 前端：<http://127.0.0.1:8000/>（演出查詢）、<http://127.0.0.1:8000/slots.html>（場地空檔）
 - API 文件（可直接在網頁上試打）：<http://127.0.0.1:8000/docs>
-- 示範帳號密碼皆為 `demo1234`：`audience@demo.tw`、`band@demo.tw`、`venue@demo.tw`、`admin@demo.tw`
-- 登入：<http://127.0.0.1:8000/login.html>，登入後右上角進「我的帳號」看通知、管理追蹤、改個人資料
+- 登入：<http://127.0.0.1:8000/login.html>。示範帳號密碼皆為 `demo1234`，每個角色登入後右上角會出現自己的後台：
+
+  | 帳號 | 角色 | 可以示範 |
+  |---|---|---|
+  | `audience@demo.tw` | 觀眾 | 我的帳號：通知、追蹤、個人資料、周邊訂單（已有一筆付款完成，取貨碼 `DEMO2345`）；周邊預購 |
+  | `band@demo.tw` | 表演者（霧島樂隊） | 表演者後台：檔期申請與付場租、上架商品、取貨核銷、付費曝光 |
+  | `venue@demo.tw` | 場地方（北岸 Live House） | 場地後台：上架空檔、確認 / 婉拒申請（已有一筆霧島的申請等確認） |
+  | `venue2@demo.tw` | 場地方（公館地下室，審核中） | 認領還沒通過，不能上架空檔 → 管理者核准後就可以 |
+  | `admin@demo.tw` | 平台管理者 | 管理後台：場館認領審核、抽成規則、月營運報表 |
+
+- 完整流程示範：`venue@demo.tw` 確認申請 → 自動建立演出、`audience@demo.tw` 收到通知 → `band@demo.tw` 付場租 → `admin@demo.tw` 月報表看到平台收入
 - 在 /docs 試需要登入的 API：先在同一個瀏覽器登入網站，再回 /docs 按 Try it out
 
 測試不需要 MySQL（用 H2 記憶體資料庫）：`.\mvnw test`
@@ -53,18 +62,23 @@ src/main/java/tw/gigradar/
     EventController          2.1 查詢演出                    ✅
     AuthController           註冊 / 登入（登出由 SecurityConfig 處理）✅
     MeController             我的帳號：個人資料、改密碼、2.2 追蹤、2.3 通知 ✅
-    MatchingController       3.0 檔期與媒合                  ◐ 查空檔已完成
-    MerchController          4.0 周邊預購                    ◐ 商品列表已完成
-    BillingController        5.0 抽成與推廣                  ◐ 抽成規則查詢已完成
-    CatalogController        場館 / 表演者 / 地區 / 類型下拉選單
+    ClaimController          表演者 / 場館認領、管理者審核    ✅
+    MatchingController       3.0 檔期與媒合（3.1–3.5）        ✅
+    MerchController          4.0 周邊預購（4.1–4.3）          ✅
+    BillingController        5.0 抽成、模擬付款、付費曝光、月報表 ✅
+    CatalogController        場館 / 表演者 / 地區 / 類型下拉選單、表演者近期演出
     EventSpecs               動態查詢條件（有填才加進 WHERE）
   security/                  Spring Security 設定：Session 登入、CSRF、哪些 API 要登入 / 限管理者
   service/
     AccountService           註冊、個人資料、改密碼
     FollowService            2.2 追蹤 / 取消、2.3 我的通知、標為已讀
+    ClaimService             認領表演者 / 場館、管理者審核
+    MatchingService          3.1 上架空檔、3.3 申請、3.4 確認、3.5 建立演出並通知
+    MerchService             4.1 上架商品、4.2 預購（扣庫存、取貨碼）、4.3 取貨清單與核銷
+    Guard                    角色與擁有權檢查（這個人能不能動這筆資料）
     DedupService             1.3 去重（日期＋場館＋開演時間）與別名比對
     NotifyService            2.3 新演出通知
-    BillingService           5.0 取得目前生效的抽成規則
+    BillingService           5.1 抽成、5.2 付費曝光、5.3 模擬金流、5.4 月報表
     NameNormalizer           名稱正規化（全半形、大小寫、空白）
     PasswordHasher           密碼雜湊（PBKDF2）
   crawler/
@@ -75,14 +89,15 @@ src/main/java/tw/gigradar/
 src/main/resources/
   application.properties     設定（資料庫帳密從 .env 讀）
   application-*.properties   各工作（seed / crawl / export-schema）專用設定
-  static/                    前端：index、slots、login（登入註冊）、account（我的帳號）、app.js、style.css
+  static/                    前端：index（演出）、slots（空檔）、merch（周邊預購）、login、account（我的帳號）、
+                             performer / venue / admin（三種後台）、app.js、style.css
   crawler/sample_events.json 範例爬蟲資料
 src/test/java/               JUnit 測試
 db/schema.sql                MySQL DDL（自動產生，交 ERD 作業可附）
 docs/ERD.md                  ERD（Mermaid，GitHub 上直接顯示圖）與設計決定
 ```
 
-每個 Controller 檔案最上面的註解列了該模組**待實作的 API**，可以直接照著分工。
+每個 Service 檔案最上面的註解寫了該模組的流程與規則，報告時可以對照 DFD 說明。
 
 ## 改資料表的流程
 
@@ -104,8 +119,9 @@ docs/ERD.md                  ERD（Mermaid，GitHub 上直接顯示圖）與設�
 核心流程：**空檔上架 → 媒合 → 演出上架 → 通知追蹤者 → 周邊取貨**
 
 - [x] 登入 / 註冊、個人資料
-- [ ] 3.1 / 3.3 / 3.4 / 3.5 媒合流程（成交時建立 Event 並呼叫 `NotifyService.notifyFollowers`）
+- [x] 3.1 / 3.3 / 3.4 / 3.5 媒合流程（成交時建立 Event 並呼叫 `NotifyService.notifyFollowers`）
 - [x] 2.2 新增 / 取消追蹤、2.3 我的通知
-- [ ] 4.1–4.3 周邊上架、預購、取貨憑證與取貨清單
-- [ ] 5.1 成交時寫入 transactions 抽成；5.3 模擬付款
+- [x] 4.1–4.3 周邊上架、預購、取貨憑證與取貨清單
+- [x] 5.1 成交時寫入 transactions 抽成；5.2 付費曝光；5.3 模擬付款；5.4 月報表
+- [x] 場館認領與管理者審核
 - [ ] 第一個真實爬蟲來源 PoC

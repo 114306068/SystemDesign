@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>管理後台｜Gig Radar</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Gig Radar <span>演出雷達</span></h1>
+    <nav>
+      <a href="index.html">演出查詢</a>
+      <a href="slots.html">場地空檔</a>
+      <a href="merch.html">周邊預購</a>
+      <a href="/docs" target="_blank">API 文件</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="panels">
+      <div>
+        <section class="panel">
+          <h2>5.4 月營運報表</h2>
+          <form id="report-form">
+            <label>月份 <input type="month" name="month" required></label>
+            <button type="submit">查詢</button>
+          </form>
+          <div id="report" style="margin-top: .8rem"></div>
+        </section>
+
+        <section class="panel">
+          <h2>場館認領審核</h2>
+          <ul id="claims" class="list"></ul>
+        </section>
+      </div>
+
+      <div>
+        <section class="panel">
+          <h2>抽成規則</h2>
+          <ul id="rules" class="list"></ul>
+          <form id="rule-form" class="stack" style="margin-top: .8rem">
+            <label>類型
+              <select name="rule_type">
+                <option value="match">媒合場租</option>
+                <option value="merch">周邊販售</option>
+              </select>
+            </label>
+            <label>抽成比例（%）<input type="number" name="percent" min="0" max="50" step="0.5" required></label>
+            <label>生效日 <input type="date" name="effective_from" required></label>
+            <button type="submit">新增規則</button>
+          </form>
+          <p id="rule-msg" class="msg"></p>
+          <p class="muted">調整時是新增一筆、從生效日起適用；已成交的交易保留當時的比例，不受影響。</p>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+  <script>
+    const $ = id => document.getElementById(id);
+    const RULE_LABEL = { match: '媒合場租', merch: '周邊販售' };
+
+    const today = new Date().toISOString().slice(0, 10);
+    $('report-form').month.value = today.slice(0, 7);
+    $('rule-form').effective_from.value = today;
+
+    requireRole('admin').then(me => me && reloadAll());
+
+    function reloadAll() {
+      loadReport();
+      loadClaims();
+      loadRules();
+    }
+
+    // ---------- 5.4 月報表 ----------
+    async function loadReport() {
+      const r = await api('/api/admin/reports/monthly?month=' + $('report-form').month.value);
+      $('report').innerHTML = `
+        <table class="report">
+          <thead><tr><th>類型</th><th>筆數</th><th>交易金額</th><th>平台收入</th></tr></thead>
+          <tbody>${r.rows.map(row => `
+            <tr><td>${TXN_LABEL[row.txn_type]}</td><td>${row.count}</td>
+                <td>NT$${money(row.gross_amount)}</td><td>NT$${money(row.commission_amount)}</td></tr>`).join('')}</tbody>
+          <tfoot><tr><td>合計</td><td></td><td>NT$${money(r.total_gross)}</td><td>NT$${money(r.total_commission)}</td></tr></tfoot>
+        </table>
+        <p class="muted">只計算已付款的交易。本月還有 ${r.unpaid_count} 筆尚未付款。</p>`;
+    }
+    $('report-form').addEventListener('submit', ev => { ev.preventDefault(); loadReport(); });
+
+    // ---------- 場館認領審核 ----------
+    async function loadClaims() {
+      const list = await api('/api/admin/venue-claims');
+      $('claims').innerHTML = list.length ? list.map(c => `
+        <li><span><strong>${esc(c.venue.name)}</strong>（${esc(c.venue.district)}）<br>
+              <span class="muted">申請人：${esc(c.owner_name)}　${esc(c.owner_email)}</span></span>
+          <span class="actions">
+            <button onclick="decide(${c.venue.id}, 'approve')">核准</button>
+            <button class="secondary" onclick="decide(${c.venue.id}, 'reject')">駁回</button>
+          </span></li>`).join('')
+        : emptyLi('目前沒有待審核的認領');
+    }
+
+    async function decide(venueId, action) {
+      try { await api(`/api/admin/venues/${venueId}/${action}`, { method: 'POST' }); } catch (e) { alert(e.message); }
+      loadClaims();
+    }
+
+    // ---------- 抽成規則 ----------
+    async function loadRules() {
+      const rules = await api('/api/admin/commission-rules/current');
+      $('rules').innerHTML = rules.map(r => `
+        <li><span>${RULE_LABEL[r.rule_type]}</span>
+            <span><strong>${(r.rate * 100).toFixed(1)}%</strong>
+              <span class="muted">自 ${r.effective_from} 起</span></span></li>`).join('');
+    }
+
+    onSubmit('rule-form', 'rule-msg', async f => {
+      await api('/api/admin/commission-rules', { method: 'POST', body: {
+        rule_type: f.rule_type.value,
+        rate: Number(f.percent.value) / 100,
+        effective_from: f.effective_from.value } });
+      loadRules();
+    }, '已新增，生效日起套用');
+  </script>
+</body>
+</html>

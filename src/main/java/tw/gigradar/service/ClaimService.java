@@ -1,0 +1,132 @@
+package tw.gigradar.service;
+
+import static tw.gigradar.service.Errors.*;
+
+import java.util.List;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tw.gigradar.dto.ClaimRequests.PerformerSetup;
+import tw.gigradar.dto.ClaimRequests.VenueRegister;
+import tw.gigradar.dto.PerformerOut;
+import tw.gigradar.dto.VenueClaimOut;
+import tw.gigradar.dto.VenueOut;
+import tw.gigradar.model.Performer;
+import tw.gigradar.model.Venue;
+import tw.gigradar.model.enums.ClaimStatus;
+import tw.gigradar.model.enums.UserRole;
+import tw.gigradar.repository.PerformerRepository;
+import tw.gigradar.repository.UserRepository;
+import tw.gigradar.repository.VenueRepository;
+import tw.gigradar.security.AppUserDetails;
+
+/**
+ * D1 認領：爬蟲先建立表演者 / 場館（沒有帳號），之後由本人認領。
+ *
+ * <ul>
+ *   <li>表演者：直接認領或建立新的（一個帳號一團）。</li>
+ *   <li>場館：場地方申請認領或登記新場館 → pending → 管理者審核 approved / rejected。
+ *       通過後才能上架空檔（3.1）。</li>
+ * </ul>
+ */
+@Service
+@Transactional
+public class ClaimService {
+
+    private final PerformerRepository performers;
+    private final VenueRepository venues;
+    private final UserRepository users;
+    private final Guard guard;
+
+    public ClaimService(PerformerRepository performers, VenueRepository venues, UserRepository users, Guard guard) {
+        this.performers = performers;
+        this.venues = venues;
+        this.users = users;
+        this.guard = guard;
+    }
+
+    // ---------- 表演者 ----------
+
+    @Transactional(readOnly = true)
+    public PerformerOut myPerformer(AppUserDetails me) {
+        guard.requireRole(me, UserRole.performer, "表演者");
+        return performers.findByUserId(me.getId()).map(PerformerOut::from)
+                .orElseThrow(() -> notFound("還沒有表演者資料"));
+    }
+
+    public PerformerOut setupPerformer(AppUserDetails me, PerformerSetup req) {
+        guard.requireRole(me, UserRole.performer, "表演者");
+        if (performers.findByUserId(me.getId()).isPresent()) {
+            throw conflict("你已經有表演者資料了");
+        }
+        Performer performer;
+        if (req.performerId() != null) {
+            performer = performers.findById(req.performerId()).orElseThrow(() -> notFound("找不到這個表演者"));
+            if (performer.getUser() != null) {
+                throw conflict("這個表演者已經被其他帳號認領了");
+            }
+        } else {
+            String name = req.name() == null ? "" : req.name().strip();
+            if (name.isEmpty()) {
+                throw badRequest("請選擇要認領的表演者，或輸入新的表演者名稱");
+            }
+            if (performers.existsByName(name)) {
+                throw conflict("已經有同名的表演者，請改用「認領」");
+            }
+            String genre = req.genre() == null || req.genre().isBlank() ? null : req.genre().strip();
+            performer = performers.save(new Performer(name, genre));
+        }
+        performer.setUser(users.getReferenceById(me.getId()));
+        return PerformerOut.from(performer);
+    }
+
+    // ---------- 場館 ----------
+
+    @Transactional(readOnly = true)
+    public List<VenueOut> myVenues(AppUserDetails me) {
+        guard.requireRole(me, UserRole.venue, "場地方");
+        return venues.findByOwnerIdOrderByNameAsc(me.getId()).stream().map(VenueOut::from).toList();
+    }
+
+    /** 申請認領爬蟲建立的場館。被拒絕過的場館可以重新申請。 */
+    public VenueOut claimVenue(AppUserDetails me, Integer venueId) {
+        guard.requireRole(me, UserRole.venue, "場地方");
+        Venue venue = venues.findById(venueId).orElseThrow(() -> notFound("找不到這個場館"));
+        if (venue.getClaimStatus() == ClaimStatus.pending || venue.getClaimStatus() == ClaimStatus.approved) {
+            throw conflict(Guard.isOwner(me, venue) ? "你已經申請過這個場館了" : "這個場館已經有人認領或正在審核中");
+        }
+        venue.setOwner(users.getReferenceById(me.getId()));
+        venue.setClaimStatus(ClaimStatus.pending);
+        return VenueOut.from(venue);
+    }
+
+    /** 登記平台上還沒有的場館，同樣要等管理者審核。 */
+    public VenueOut registerVenue(AppUserDetails me, VenueRegister req) {
+        guard.requireRole(me, UserRole.venue, "場地方");
+        String name = req.name().strip();
+        if (venues.existsByName(name)) {
+            throw conflict("已經有同名的場館，請改用「申請認領」");
+        }
+        Venue venue = new Venue(name, req.district().strip());
+        venue.setAddress(req.address() == null || req.address().isBlank() ? null : req.address().strip());
+        venue.setCapacity(req.capacity());
+        venue.setOwner(users.getReferenceById(me.getId()));
+        venue.setClaimStatus(ClaimStatus.pending);
+        return VenueOut.from(venues.save(venue));
+    }
+
+    // ---------- 管理者審核 ----------
+
+    @Transactional(readOnly = true)
+    public List<VenueClaimOut> pendingClaims() {
+        return venues.findByClaimStatusOrderByIdAsc(ClaimStatus.pending).stream().map(VenueClaimOut::from).toList();
+    }
+
+    public VenueClaimOut decide(Integer venueId, boolean approve) {
+        Venue venue = venues.findById(venueId).orElseThrow(() -> notFound("找不到這個場館"));
+        if (venue.getClaimStatus() != ClaimStatus.pending) {
+            throw conflict("這個場館目前沒有待審核的認領申請");
+        }
+        venue.setClaimStatus(approve ? ClaimStatus.approved : ClaimStatus.rejected);
+        return VenueClaimOut.from(venue);
+    }
+}

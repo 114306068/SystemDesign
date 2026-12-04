@@ -1,12 +1,15 @@
 package tw.gigradar.web;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.time.LocalDate;
 import java.util.List;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tw.gigradar.dto.EventOut;
 import tw.gigradar.dto.PerformerOut;
 import tw.gigradar.dto.VenueOut;
 import tw.gigradar.repository.EventRepository;
@@ -49,7 +52,15 @@ public class CatalogController {
     }
 
     @GetMapping("/performers")
-    public List<PerformerOut> performers() {
-        return performers.findAllByOrderByNameAsc().stream().map(PerformerOut::from).toList();
+    public List<PerformerOut> performers(
+            @RequestParam(name = "has_products", defaultValue = "false") boolean hasProducts) {
+        var list = hasProducts ? performers.findWithActiveProducts() : performers.findAllByOrderByNameAsc();
+        return list.stream().map(PerformerOut::from).toList();
+    }
+
+    /** 表演者之後的演出（預購周邊時選取貨場次）。 */
+    @GetMapping("/performers/{performerId}/events")
+    public List<EventOut> performerEvents(@PathVariable int performerId) {
+        return events.findUpcomingByPerformer(performerId, LocalDate.now()).stream().map(EventOut::from).toList();
     }
 }
