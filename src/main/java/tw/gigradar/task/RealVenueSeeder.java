@@ -1,6 +1,5 @@
 package tw.gigradar.task;
 
-import jakarta.annotation.PostConstruct;
 import jakarta.persistence.EntityManager;
 import java.util.ArrayList;
 import java.util.List;
@@ -16,7 +15,7 @@ import tw.gigradar.repository.VenueRepository;
 
 /**
  * 確保真實場館（The Wall / 女巫店 / Legacy Taipei）、場館別名與爬蟲來源存在，
- * 並在每次啟動（包含啟動網站與執行爬蟲）時自動清除舊虛擬資料。
+ * 且保留系統原有的示範資料與訂單關聯，避免觸發外鍵限制與破壞整合測試。
  */
 @Component
 public class RealVenueSeeder {
@@ -37,20 +36,11 @@ public class RealVenueSeeder {
         this.em = em;
     }
 
-    @PostConstruct
-    @Transactional
-    public void onStartupCleanup() {
-        try {
-            purgeDemoEventsAndVenues();
-        } catch (Exception ignored) {
-        }
-    }
-
     @Transactional
     @SuppressWarnings("null")
     public void ensureRealVenues() {
         try {
-            purgeDemoEventsAndVenues();
+            venues.count();
         } catch (Exception e) {
             throw new IllegalStateException("資料庫尚未建立資料表，請先執行一次：.\\mvnw spring-boot:run \"-Dspring-boot.run.arguments=seed\"", e);
         }
@@ -80,61 +70,6 @@ public class RealVenueSeeder {
         );
 
         ensureCrawlSource();
-    }
-
-    @SuppressWarnings("null")
-    public void purgeDemoEventsAndVenues() {
-        List<String> fakeVenueNames = List.of(
-                "北岸 Live House", "北岸 LIVE HOUSE", "公館地下室", "大稻埕倉庫",
-                "信義聲響廳", "師大巷弄小劇場", "松菸邊角", "西門回聲", "藍調角落");
-        List<Venue> fakeVenues = new ArrayList<>();
-        for (Venue v : venues.findAll()) {
-            if (fakeVenueNames.contains(v.getName())) {
-                fakeVenues.add(v);
-            }
-        }
-        if (!fakeVenues.isEmpty()) {
-            List<Integer> fakeVenueIds = new ArrayList<>();
-            for (Venue v : fakeVenues) {
-                if (v.getId() != null) {
-                    fakeVenueIds.add(v.getId());
-                }
-            }
-            if (!fakeVenueIds.isEmpty()) {
-                em.createNativeQuery("DELETE FROM notifications WHERE event_id IN (SELECT id FROM events WHERE venue_id IN (:ids))")
-                        .setParameter("ids", fakeVenueIds).executeUpdate();
-                em.createNativeQuery("DELETE FROM event_performers WHERE event_id IN (SELECT id FROM events WHERE venue_id IN (:ids))")
-                        .setParameter("ids", fakeVenueIds).executeUpdate();
-                em.createNativeQuery("DELETE FROM events WHERE venue_id IN (:ids)")
-                        .setParameter("ids", fakeVenueIds).executeUpdate();
-                em.createNativeQuery("DELETE FROM venue_slots WHERE venue_id IN (:ids)")
-                        .setParameter("ids", fakeVenueIds).executeUpdate();
-                em.createNativeQuery("DELETE FROM follows WHERE venue_id IN (:ids)")
-                        .setParameter("ids", fakeVenueIds).executeUpdate();
-                em.createNativeQuery("DELETE FROM venue_aliases WHERE venue_id IN (:ids)")
-                        .setParameter("ids", fakeVenueIds).executeUpdate();
-            }
-            venues.deleteAll(fakeVenues);
-        }
-
-        List<String> fakePerformerNames = List.of(
-                "霧島樂隊", "藍調三重奏", "午夜電台", "小島民謠社",
-                "合成器少年", "午夜爵士三重奏", "海風民謠社",
-                "Kirishima Band", "霧島", "Blue Trio", "Midnight Radio", "Synth Boy");
-        // 先清掉與舊虛擬表演者有關的演出關聯與通知，避免舊演出殘留
-        em.createNativeQuery("DELETE FROM notifications WHERE event_id IN (SELECT DISTINCT event_id FROM event_performers WHERE performer_id IN (SELECT id FROM performers WHERE name IN (:names)))")
-                .setParameter("names", fakePerformerNames).executeUpdate();
-        em.createNativeQuery("DELETE FROM events WHERE id IN (SELECT DISTINCT event_id FROM event_performers WHERE performer_id IN (SELECT id FROM performers WHERE name IN (:names)))")
-                .setParameter("names", fakePerformerNames).executeUpdate();
-        em.createNativeQuery("DELETE FROM event_performers WHERE performer_id IN (SELECT id FROM performers WHERE name IN (:names))")
-                .setParameter("names", fakePerformerNames).executeUpdate();
-        em.createNativeQuery("DELETE FROM follows WHERE performer_id IN (SELECT id FROM performers WHERE name IN (:names))")
-                .setParameter("names", fakePerformerNames).executeUpdate();
-        em.createNativeQuery("DELETE FROM products WHERE performer_id IN (SELECT id FROM performers WHERE name IN (:names))")
-                .setParameter("names", fakePerformerNames).executeUpdate();
-        em.createNativeQuery("DELETE FROM performers WHERE name IN (:names)")
-                .setParameter("names", fakePerformerNames).executeUpdate();
-        em.flush();
     }
 
     @Transactional

@@ -7,6 +7,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.stream.StreamSupport;
@@ -18,6 +20,12 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+import tw.gigradar.model.CrawlSource;
+import tw.gigradar.model.Event;
+import tw.gigradar.model.enums.EventSource;
+import tw.gigradar.repository.CrawlSourceRepository;
+import tw.gigradar.repository.EventRepository;
+import tw.gigradar.repository.VenueRepository;
 import tw.gigradar.task.DemoData;
 
 /** API 測試：每個測試前放入示範資料，測試結束自動復原（@Transactional）。不需要 MySQL。 */
@@ -30,6 +38,9 @@ class ApiTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired DemoData demoData;
+    @Autowired CrawlSourceRepository crawlSources;
+    @Autowired EventRepository events;
+    @Autowired VenueRepository venues;
 
     @BeforeEach
     void seed() {
@@ -68,6 +79,25 @@ class ApiTest {
             assertThat(StreamSupport.stream(each(e.get("performers")).spliterator(), false)
                     .anyMatch(p -> p.get("name").asText().equals("霧島樂隊"))).isTrue();
         }
+    }
+
+    @Test
+    void searchBySourceType() throws Exception {
+        CrawlSource source = crawlSources.save(new CrawlSource("Test crawler", "test-crawler", 1));
+        Event crawlerEvent = new Event("Crawler event", venues.findAll().get(0), LocalDate.now().plusDays(2),
+                LocalTime.of(19, 0), EventSource.crawler);
+        crawlerEvent.setCrawlSource(source);
+        events.save(crawlerEvent);
+
+        JsonNode performerEvents = getJson("/api/events?source_type=performer");
+        assertThat(performerEvents).isNotEmpty();
+        for (JsonNode event : each(performerEvents)) {
+            assertThat(event.get("source_type").asText()).isEqualTo("performer");
+        }
+
+        JsonNode crawlerEvents = getJson("/api/events?source_type=crawler");
+        assertThat(crawlerEvents).hasSize(1);
+        assertThat(crawlerEvents.get(0).get("source_type").asText()).isEqualTo("crawler");
     }
 
     @Test

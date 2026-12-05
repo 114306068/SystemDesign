@@ -15,6 +15,7 @@ import tw.gigradar.model.Performer;
 import tw.gigradar.model.PerformerAlias;
 import tw.gigradar.model.Venue;
 import tw.gigradar.model.VenueSlot;
+import tw.gigradar.model.enums.EventSource;
 import tw.gigradar.model.enums.SlotStatus;
 
 /**
@@ -35,12 +36,13 @@ final class EventSpecs {
     }
 
     static Specification<Event> searchEvents(LocalDate from, LocalDate to, String district, Integer venueId,
-                                             String performer, String genre, String q) {
+                                             String performer, String genre, String q, EventSource sourceType) {
         return (root, query, cb) -> {
             Join<Event, Venue> venue = root.join("venue");
             List<Predicate> where = new ArrayList<>();
             where.add(cb.greaterThanOrEqualTo(root.get("eventDate"), from));
             if (to != null) where.add(cb.lessThanOrEqualTo(root.get("eventDate"), to));
+            if (sourceType != null) where.add(cb.equal(root.get("sourceType"), sourceType));
             if (has(district)) where.add(cb.equal(venue.get("district"), district));
             if (venueId != null) where.add(cb.equal(venue.get("id"), venueId));
             if (has(genre)) where.add(cb.equal(root.get("genre"), genre));

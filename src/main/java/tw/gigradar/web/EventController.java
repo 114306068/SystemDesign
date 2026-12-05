@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import tw.gigradar.dto.EventOut;
+import tw.gigradar.model.enums.EventSource;
 import tw.gigradar.repository.EventRepository;
 import tw.gigradar.service.BillingService;
 
@@ -44,9 +45,10 @@ public class EventController {
             @Parameter(description = "表演者名稱或別名（部分符合）") @RequestParam(required = false) String performer,
             @RequestParam(required = false) String genre,
             @Parameter(description = "關鍵字（演出名稱）") @RequestParam(required = false) String q,
+            @RequestParam(name = "source_type", required = false) EventSource sourceType,
             @RequestParam(defaultValue = "50") @Min(1) @Max(200) int limit) {
         var spec = EventSpecs.searchEvents(dateFrom != null ? dateFrom : LocalDate.now(), dateTo, district, venueId,
-                performer, genre, q);
+                performer, genre, q, sourceType);
         var page = PageRequest.of(0, limit, Sort.by("eventDate", "startTime"));
         // 5.2 付費曝光中的演出排到最前面（其餘維持日期順序）
         var promoted = billing.promotedToday();
