@@ -90,7 +90,7 @@ public class CrawlerPipeline {
     public static CleanEvent normalize(RawEvent raw, LocalDate today) {
         try {
             return new CleanEvent(raw, parseDate(raw.dateText(), today), parseTime(raw.timeText()));
-        } catch (DateTimeException e) { // 例如 13 月、2 月 30 日
+        } catch (DateTimeException e) {
             throw new IllegalArgumentException("日期時間不合理：" + raw.dateText() + " " + raw.timeText(), e);
         }
     }
@@ -119,7 +119,6 @@ public class CrawlerPipeline {
             RawEvent raw = ce.raw();
             Venue venue = dedup.findVenue(raw.venueName()).orElse(null);
             if (venue == null) {
-                // 不自動建場館：交給管理者確認後新增場館或別名，避免同一場館被建成兩筆
                 result.skipped.add("未知場館「" + raw.venueName() + "」：" + raw.title());
                 continue;
             }
@@ -129,13 +128,18 @@ public class CrawlerPipeline {
 
             Event existing = dedup.findDuplicateEvent(venue.getId(), ce.eventDate(), ce.startTime()).orElse(null);
             if (existing != null) {
-                // 合併：補上缺的欄位、加入新出現的表演者
                 if (existing.getStartTime() == null) existing.setStartTime(ce.startTime());
                 if (existing.getTicketUrl() == null) existing.setTicketUrl(raw.ticketUrl());
                 if (existing.getGenre() == null) existing.setGenre(raw.genre());
+                if (existing.getSourceUrl() == null) existing.setSourceUrl(raw.sourceUrl());
+                if (existing.getCrawlSource() == null) existing.setCrawlSource(source);
+                if ((existing.getTitle() == null || existing.getTitle().isBlank()) && raw.title() != null && !raw.title().isBlank()) {
+                    existing.setTitle(raw.title());
+                }
                 for (Performer p : performers) {
                     if (!existing.getPerformers().contains(p)) existing.getPerformers().add(p);
                 }
+                events.save(existing);
                 result.merged++;
                 continue;
             }
@@ -161,31 +165,29 @@ public class CrawlerPipeline {
             run = tx.execute(status -> {
                 Source impl = sources.get(source.getModule());
                 if (impl == null) throw new IllegalStateException("找不到爬蟲模組：" + source.getModule());
-                List<RawEvent> raws = impl.fetch();                                     // 1.1
+                List<RawEvent> raws = impl.fetch();
                 List<CleanEvent> cleaned = new ArrayList<>();
                 List<String> problems = new ArrayList<>();
-                for (RawEvent r : raws) {                                               // 1.2
+                for (RawEvent r : raws) {
                     try {
                         cleaned.add(normalize(r));
                     } catch (IllegalArgumentException e) {
                         problems.add(e.getMessage());
                     }
                 }
-                RunResult result = upsertEvents(source, cleaned);                       // 1.3
+                RunResult result = upsertEvents(source, cleaned);
                 problems.addAll(result.skipped);
 
                 CrawlRun r = new CrawlRun(source, startedAt);
                 r.setFetchedCount(raws.size());
                 r.setInsertedCount(result.inserted);
                 r.setMergedCount(result.merged);
-                // 網站改版失效對策：抓到的筆數低於預期 → 標記異常
                 r.setStatus(raws.size() < source.getExpectedMinCount() ? CrawlRunStatus.anomaly : CrawlRunStatus.success);
                 r.setMessage(problems.isEmpty() ? null : String.join("\n", problems));
                 r.setFinishedAt(LocalDateTime.now());
                 return runs.save(r);
             });
         } catch (RuntimeException e) {
-            // 上面的交易已整筆復原，另開一筆交易只記錄失敗
             CrawlRun failed = new CrawlRun(source, startedAt);
             failed.setStatus(CrawlRunStatus.failed);
             failed.setMessage(e.toString());
@@ -193,9 +195,15 @@ public class CrawlerPipeline {
             run = tx.execute(status -> runs.save(failed));
         }
         if (run.getStatus() != CrawlRunStatus.success) {
-            // TODO：寄 Email 給維護者（提案書：異常時自動通知維護者）
             log.warn("[警告] 來源 {} 狀態 {}：{}", source.getName(), run.getStatus(), run.getMessage());
         }
         return run;
+    }
+
+    private static boolean isSameEventTitle(String a, String b) {
+        if (a == null || b == null) return false;
+        String na = a.replaceAll("\\s+", "").toLowerCase();
+        String nb = b.replaceAll("\\s+", "").toLowerCase();
+        return na.equals(nb) || na.contains(nb) || nb.contains(na);
     }
 }

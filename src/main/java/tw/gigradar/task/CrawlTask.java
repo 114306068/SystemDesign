@@ -23,14 +23,17 @@ public class CrawlTask implements CommandLineRunner {
 
     private final CrawlSourceRepository sources;
     private final CrawlerPipeline pipeline;
+    private final RealVenueSeeder realVenueSeeder;
 
-    public CrawlTask(CrawlSourceRepository sources, CrawlerPipeline pipeline) {
+    public CrawlTask(CrawlSourceRepository sources, CrawlerPipeline pipeline, RealVenueSeeder realVenueSeeder) {
         this.sources = sources;
         this.pipeline = pipeline;
+        this.realVenueSeeder = realVenueSeeder;
     }
 
     @Override
     public void run(String... args) {
+        realVenueSeeder.ensureRealVenues();
         // args[0] 是 "crawl"，後面是要跑的來源 module 名稱
         List<String> modules = Arrays.stream(args).skip(1).filter(a -> !a.startsWith("--")).toList();
         List<CrawlSource> targets = modules.isEmpty() ? sources.findByActiveTrue() : sources.findByActiveTrueAndModuleIn(modules);

@@ -11,43 +11,53 @@ import org.springframework.transaction.annotation.Transactional;
 import tw.gigradar.model.*;
 import tw.gigradar.model.enums.ClaimStatus;
 import tw.gigradar.model.enums.CommissionRuleType;
+<<<<<<< HEAD
 import tw.gigradar.model.enums.EventSource;
 import tw.gigradar.model.enums.OrderStatus;
 import tw.gigradar.model.enums.PaymentStatus;
 import tw.gigradar.model.enums.TxnType;
+=======
+>>>>>>> ccd39f5 (真實爬蟲網站 - 女巫店、The Wall、Legacy Taipei)
 import tw.gigradar.model.enums.UserRole;
 import tw.gigradar.repository.*;
 import tw.gigradar.service.PasswordHasher;
 
 /**
+<<<<<<< HEAD
  * 示範資料：台北 7 間合作場館（虛構名稱）、表演者、演出、空檔、商品、抽成規則，
  * 以及每個流程各一筆「進行到一半」的資料：待審核的場館認領、待確認的檔期申請、已付款的預購。
  * 日期都相對於今天產生，任何時候跑都看得到「近期演出」。seed 工作與測試都用這裡。
+=======
+ * 系統初始種子資料：建立示範帳號、台北三大真實 Live House 場館、場地空檔、抽成規則與爬蟲來源。
+ * 不再產生虛擬場館與虛擬演出。
+>>>>>>> ccd39f5 (真實爬蟲網站 - 女巫店、The Wall、Legacy Taipei)
  */
 @Component
 public class DemoData {
 
     public static final String PASSWORD = "demo1234";
 
-    private record VenueSeed(String name, String district, int capacity, List<String> aliases) {}
-
-    private record PerformerSeed(String name, String genre, List<String> aliases) {}
+    private record VenueSeed(String name, String district, int capacity, String address, List<String> aliases) {}
 
     private static final List<VenueSeed> VENUES = List.of(
-            new VenueSeed("北岸 Live House", "中正區", 400, List.of("北岸LIVE", "North Shore Live House")),
-            new VenueSeed("公館地下室", "中正區", 120, List.of("Gongguan Basement")),
-            new VenueSeed("大稻埕倉庫", "大同區", 250, List.of("Dadaocheng Warehouse")),
-            new VenueSeed("信義聲響廳", "信義區", 600, List.of()),
-            new VenueSeed("師大巷弄小劇場", "大安區", 80, List.of()),
-            new VenueSeed("松菸邊角", "信義區", 200, List.of()),
-            new VenueSeed("西門回聲", "萬華區", 300, List.of("Ximen Echo")));
-
-    private static final List<PerformerSeed> PERFORMERS = List.of(
-            new PerformerSeed("霧島樂隊", "indie", List.of("Kirishima Band", "霧島")),
-            new PerformerSeed("藍調三重奏", "jazz", List.of("Blue Trio")),
-            new PerformerSeed("午夜電台", "rock", List.of("Midnight Radio")),
-            new PerformerSeed("小島民謠社", "folk", List.of()),
-            new PerformerSeed("合成器少年", "electronic", List.of("Synth Boy")));
+            new VenueSeed(
+                    "The Wall Live House",
+                    "文山區",
+                    600,
+                    "台北市文山區羅斯福路四段200號B1",
+                    List.of("The Wall", "THE WALL", "這牆音樂藝文展演空間", "公館The Wall")),
+            new VenueSeed(
+                    "女巫店",
+                    "大安區",
+                    80,
+                    "台北市大安區新生南路三段56巷7號",
+                    List.of("Witch House", "WITCH HOUSE", "台大女巫店")),
+            new VenueSeed(
+                    "Legacy Taipei",
+                    "中正區",
+                    1200,
+                    "台北市中正區八德路一段1號（華山1914創意文化園區中5A館）",
+                    List.of("Legacy", "LEGACY", "Legacy Taipei 傳 音樂展演空間", "永豐 Legacy Taipei")));
 
     private final UserRepository users;
     private final VenueRepository venues;
@@ -85,8 +95,8 @@ public class DemoData {
         LocalDate today = LocalDate.now();
 
         User audience = users.save(new User("audience@demo.tw", "示範觀眾", UserRole.audience, PasswordHasher.hash(PASSWORD)));
-        User band = users.save(new User("band@demo.tw", "霧島樂隊（帳號）", UserRole.performer, PasswordHasher.hash(PASSWORD)));
-        User venueOwner = users.save(new User("venue@demo.tw", "北岸 Live House（帳號）", UserRole.venue, PasswordHasher.hash(PASSWORD)));
+        users.save(new User("band@demo.tw", "示範樂團（帳號）", UserRole.performer, PasswordHasher.hash(PASSWORD)));
+        User venueOwner = users.save(new User("venue@demo.tw", "The Wall 場地方（帳號）", UserRole.venue, PasswordHasher.hash(PASSWORD)));
         User admin = users.save(new User("admin@demo.tw", "平台管理者", UserRole.admin, PasswordHasher.hash(PASSWORD)));
         User venueOwner2 = users.save(new User("venue2@demo.tw", "公館地下室（帳號）", UserRole.venue, PasswordHasher.hash(PASSWORD)));
         audience.setPhone("0912-345-678");
@@ -97,11 +107,12 @@ public class DemoData {
         for (VenueSeed s : VENUES) {
             Venue venue = new Venue(s.name(), s.district());
             venue.setCapacity(s.capacity());
-            venue.setAddress("台北市" + s.district() + "（示範地址）");
+            venue.setAddress(s.address());
             s.aliases().forEach(venue::addAlias);
             v.add(venue);
         }
         v.get(0).setOwner(venueOwner);
+<<<<<<< HEAD
         v.get(0).setClaimStatus(ClaimStatus.approved); // 階段二：已認領
         v.get(1).setOwner(venueOwner2);
         v.get(1).setClaimStatus(ClaimStatus.pending);  // 等管理者審核（管理後台可以示範核准）
@@ -134,6 +145,12 @@ public class DemoData {
         // 場地空檔：即期（一週內、有優惠價、有申請時限）與一般空檔 {場館, 幾天後, 場租, 即期價(0=無), 共演}
         int[][] slotPlan = {{0, 4, 30000, 18000, 0}, {1, 6, 12000, 8000, 1}, {3, 9, 45000, 0, 0}, {5, 12, 20000, 15000, 1}};
         List<VenueSlot> demoSlots = new ArrayList<>();
+=======
+        v.get(0).setClaimStatus(ClaimStatus.approved);
+        venues.saveAll(v);
+
+        int[][] slotPlan = {{0, 4, 30000, 18000, 0}, {1, 6, 12000, 8000, 1}, {2, 9, 45000, 0, 0}};
+>>>>>>> ccd39f5 (真實爬蟲網站 - 女巫店、The Wall、Legacy Taipei)
         for (int[] s : slotPlan) {
             LocalDate slotDate = today.plusDays(s[1]);
             VenueSlot slot = new VenueSlot(v.get(s[0]), slotDate, LocalTime.of(19, 0), LocalTime.of(22, 0), BigDecimal.valueOf(s[2]));
@@ -144,6 +161,7 @@ public class DemoData {
             demoSlots.add(slots.save(slot));
         }
 
+<<<<<<< HEAD
         // 3.3 霧島樂隊申請了北岸 Live House 的即期空檔，等場地方確認（場地後台可以示範確認）
         matchRequests.save(new MatchRequest(demoSlots.get(0), p.get(0), "我們是霧島樂隊，想在這天辦專場，預計 150 人。"));
 
@@ -152,13 +170,15 @@ public class DemoData {
                 new Product(p.get(0), "霧島 首張 EP（CD）", BigDecimal.valueOf(400), 60),
                 new Product(p.get(1), "藍調三重奏 帆布袋", BigDecimal.valueOf(350), 25)));
 
+=======
+>>>>>>> ccd39f5 (真實爬蟲網站 - 女巫店、The Wall、Legacy Taipei)
         rules.saveAll(List.of(
                 new CommissionRule(CommissionRuleType.match, new BigDecimal("0.10"), today.minusDays(30), admin),
                 new CommissionRule(CommissionRuleType.merch, new BigDecimal("0.10"), today.minusDays(30), admin)));
 
-        // 示範觀眾追蹤霧島樂隊與 jazz 風格（跑爬蟲時會收到通知）
-        follows.saveAll(List.of(Follow.performer(audience, p.get(0)), Follow.genre(audience, "jazz")));
+        follows.saveAll(List.of(Follow.genre(audience, "jazz")));
 
+<<<<<<< HEAD
         crawlSources.save(new CrawlSource("範例 JSON 來源", "sample_json", 3));
 
         // 4.2 示範觀眾已預購並付款霧島的周邊，在第一場演出取貨（取貨碼 DEMO2345）
@@ -179,5 +199,8 @@ public class DemoData {
         paid.setPaymentRef("MOCK-DEMO");
         paid.setPaidAt(LocalDateTime.now());
         transactions.save(paid);
+=======
+        crawlSources.save(new CrawlSource("台北三大 Live House 官網爬蟲", "taipei-livehouse-web", 1));
+>>>>>>> ccd39f5 (真實爬蟲網站 - 女巫店、The Wall、Legacy Taipei)
     }
 }
