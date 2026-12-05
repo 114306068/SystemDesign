@@ -10,13 +10,14 @@ import org.springframework.transaction.annotation.Transactional;
 import tw.gigradar.model.*;
 import tw.gigradar.model.enums.ClaimStatus;
 import tw.gigradar.model.enums.CommissionRuleType;
+import tw.gigradar.model.enums.EventSource;
 import tw.gigradar.model.enums.UserRole;
 import tw.gigradar.repository.*;
 import tw.gigradar.service.PasswordHasher;
 
 /**
- * 系統初始種子資料：建立示範帳號、台北三大真實 Live House 場館、場地空檔、抽成規則與爬蟲來源。
- * 不再產生虛擬場館與虛擬演出。
+ * 系統初始種子資料：建立示範帳號、台北三大真實 Live House 場館、示範表演者/別名/演出、
+ * 場地空檔、抽成規則與爬蟲來源。
  */
 @Component
 public class DemoData {
@@ -24,6 +25,8 @@ public class DemoData {
     public static final String PASSWORD = "demo1234";
 
     private record VenueSeed(String name, String district, int capacity, String address, List<String> aliases) {}
+
+    private record PerformerSeed(String name, String genre, List<String> aliases) {}
 
     private static final List<VenueSeed> VENUES = List.of(
             new VenueSeed(
@@ -44,6 +47,11 @@ public class DemoData {
                     1200,
                     "台北市中正區八德路一段1號（華山1914創意文化園區中5A館）",
                     List.of("Legacy", "LEGACY", "Legacy Taipei 傳 音樂展演空間", "永豐 Legacy Taipei")));
+
+    private static final List<PerformerSeed> PERFORMERS = List.of(
+            new PerformerSeed("霧島樂隊", "indie", List.of("Kirishima Band", "霧島")),
+            new PerformerSeed("午夜爵士三重奏", "jazz", List.of("Midnight Jazz Trio")),
+            new PerformerSeed("海風民謠社", "folk", List.of("Sea Breeze Folk")));
 
     private final UserRepository users;
     private final VenueRepository venues;
@@ -93,6 +101,29 @@ public class DemoData {
         v.get(0).setClaimStatus(ClaimStatus.approved);
         venues.saveAll(v);
 
+        List<Performer> p = new ArrayList<>();
+        for (PerformerSeed ps : PERFORMERS) {
+            Performer perf = new Performer(ps.name());
+            perf.setGenre(ps.genre());
+            ps.aliases().forEach(perf::addAlias);
+            p.add(perf);
+        }
+        performers.saveAll(p);
+
+        Event e1 = new Event("霧島樂隊《秋夜巡迴》台北站", v.get(0), today.plusDays(2), LocalTime.of(19, 30), EventSource.manual);
+        e1.setGenre("indie");
+        e1.getPerformers().add(p.get(0));
+
+        Event e2 = new Event("深夜爵士即興夜", v.get(1), today.plusDays(5), LocalTime.of(21, 0), EventSource.manual);
+        e2.setGenre("jazz");
+        e2.getPerformers().add(p.get(1));
+
+        Event e3 = new Event("跨界共演：霧島 × 海風民謠", v.get(2), today.plusDays(8), LocalTime.of(20, 0), EventSource.manual);
+        e3.setGenre("folk");
+        e3.getPerformers().add(p.get(0));
+        e3.getPerformers().add(p.get(2));
+        events.saveAll(List.of(e1, e2, e3));
+
         int[][] slotPlan = {{0, 4, 30000, 18000, 0}, {1, 6, 12000, 8000, 1}, {2, 9, 45000, 0, 0}};
         for (int[] s : slotPlan) {
             LocalDate slotDate = today.plusDays(s[1]);
@@ -108,7 +139,9 @@ public class DemoData {
                 new CommissionRule(CommissionRuleType.match, new BigDecimal("0.10"), today.minusDays(30), admin),
                 new CommissionRule(CommissionRuleType.merch, new BigDecimal("0.10"), today.minusDays(30), admin)));
 
-        follows.saveAll(List.of(Follow.genre(audience, "jazz")));
+        follows.saveAll(List.of(
+                Follow.performer(audience, p.get(0)),
+                Follow.genre(audience, "jazz")));
 
         crawlSources.save(new CrawlSource("台北三大 Live House 官網爬蟲", "taipei-livehouse-web", 1));
     }
