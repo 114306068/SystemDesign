@@ -129,9 +129,9 @@ public class CrawlerPipeline {
             Event existing = dedup.findDuplicateEvent(venue.getId(), ce.eventDate(), ce.startTime()).orElse(null);
             if (existing != null) {
                 if (existing.getStartTime() == null) existing.setStartTime(ce.startTime());
-                if (existing.getTicketUrl() == null) existing.setTicketUrl(raw.ticketUrl());
+                if (raw.ticketUrl() != null && !raw.ticketUrl().isBlank()) existing.setTicketUrl(raw.ticketUrl());
                 if (existing.getGenre() == null) existing.setGenre(raw.genre());
-                if (existing.getSourceUrl() == null) existing.setSourceUrl(raw.sourceUrl());
+                if (raw.sourceUrl() != null && !raw.sourceUrl().isBlank()) existing.setSourceUrl(raw.sourceUrl());
                 if (existing.getCrawlSource() == null) existing.setCrawlSource(source);
                 if ((existing.getTitle() == null || existing.getTitle().isBlank()) && raw.title() != null && !raw.title().isBlank()) {
                     existing.setTitle(raw.title());

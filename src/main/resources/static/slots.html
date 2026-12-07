@@ -13,9 +13,10 @@
       <a href="index.html">演出查詢</a>
       <a href="slots.html" class="active">場地空檔</a>
       <a href="merch.html">周邊預購</a>
-      <a href="/docs" target="_blank">API 文件</a>
+      <a href="account.html">我的帳號</a>
     </nav>
   </header>
+
 
   <main>
     <form id="search">
@@ -27,7 +28,7 @@
     <ul id="results" class="cards"></ul>
   </main>
 
-  <script src="app.js"></script>
+  <script src="nav.js"></script>
   <script>
     const form = document.getElementById('search');
     fillSelect(form.district, '/api/districts');

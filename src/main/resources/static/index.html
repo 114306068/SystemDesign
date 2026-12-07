@@ -2,58 +2,210 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Gig Radar 演出雷達</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gig Radar — 演出雷達</title>
   <link rel="stylesheet" href="style.css">
+  <style>
+    .card .source-line {
+      font-size: 0.83rem;
+      color: var(--muted);
+      margin-bottom: 0.9rem;
+      word-break: break-all;
+    }
+    .card .source-line a.source-link {
+      display: inline;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: #2563eb;
+      font-size: inherit;
+      font-weight: 500;
+      text-decoration: underline;
+    }
+    .card .source-line a.source-link:hover {
+      background: transparent;
+      color: #1d4ed8;
+    }
+  </style>
 </head>
 <body>
   <header>
     <h1>Gig Radar <span>演出雷達</span></h1>
     <nav>
       <a href="index.html" class="active">演出查詢</a>
-      <a href="slots.html">場地空檔</a>
       <a href="merch.html">周邊預購</a>
-      <a href="/docs" target="_blank">API 文件</a>
+      <a href="login.html">登入 / 註冊</a>
     </nav>
   </header>
 
   <main>
-    <form id="search">
-      <label>從 <input type="date" name="date_from"></label>
-      <label>到 <input type="date" name="date_to"></label>
-      <label>地區 <select name="district"><option value="">全部</option></select></label>
-      <label>類型 <select name="genre"><option value="">全部</option></select></label>
-      <label>表演者 <input type="text" name="performer" placeholder="名稱或別名"></label>
-      <button type="submit">查詢</button>
+    <form id="filter-form">
+      <label>關鍵字
+        <input id="q" name="q" placeholder="演出名稱 / 樂團 / 場地">
+      </label>
+      <label>地區
+        <select id="district" name="district">
+          <option value="">全部地區</option>
+          <option value="中正區">中正區（Legacy Taipei）</option>
+          <option value="文山區">文山區（The Wall）</option>
+          <option value="大安區">大安區（女巫店）</option>
+          <option value="信義區">信義區</option>
+          <option value="中山區">中山區</option>
+        </select>
+      </label>
+      <label>音樂風格
+        <select id="genre" name="genre">
+          <option value="">全部風格</option>
+          <option value="indie">獨立 Indie</option>
+          <option value="rock">搖滾 Rock</option>
+          <option value="folk">民謠 Folk</option>
+          <option value="jazz">爵士 Jazz</option>
+          <option value="electronic">電子 Electronic</option>
+        </select>
+      </label>
+      <button type="submit">查詢演出</button>
+      <button type="button" class="secondary" id="reset-btn">重設</button>
     </form>
-    <p id="status"></p>
-    <ul id="results" class="cards"></ul>
+
+    <p id="status">載入演出資料中…</p>
+    <ul class="cards" id="list"></ul>
   </main>
 
-  <script src="app.js"></script>
+  <script src="nav.js"></script>
   <script>
-    const form = document.getElementById('search');
-    fillSelect(form.district, '/api/districts');
-    fillSelect(form.genre, '/api/genres');
+    const statusEl = document.getElementById("status");
+    const listEl = document.getElementById("list");
+    const formEl = document.getElementById("filter-form");
 
-    async function run() {
-      const params = new URLSearchParams(new FormData(form));
-      for (const [k, v] of [...params]) if (!v) params.delete(k);
-      params.set('source_type', 'crawler');
-      const events = await api('/api/events?' + params);
-      document.getElementById('status').textContent = `共 ${events.length} 場演出`;
-      document.getElementById('results').innerHTML = events.map(e => `
-        <li class="card${e.promoted ? ' promoted' : ''}">
-          <div class="date">${fmtDate(e.event_date)} ${e.start_time ? e.start_time.slice(0, 5) : ''}
-            ${e.promoted ? '<span class="badge promo">推廣</span>' : ''}</div>
-          <h3>${esc(e.title)}</h3>
-          <p>${e.performers.map(p => esc(p.name)).join('、')}</p>
-          <p class="muted">${esc(e.venue.name)}｜${esc(e.venue.district)}${e.genre ? '｜' + esc(e.genre) : ''}</p>
-          ${e.ticket_url ? `<a href="${esc(e.ticket_url)}" target="_blank" rel="noopener">前往購票 ↗</a>` : ''}
-        </li>`).join('');
+    const VENUE_OFFICIAL_URLS = {
+      "Legacy Taipei": "https://www.legacy.com.tw/page/programlist/",
+      "The Wall Live House": "https://www.artists.tw/gigs/venue/the-wall/",
+      "女巫店": "https://www.witchhouse.org/performance"
+    };
+
+    function escapeHtml(str) {
+      if (str == null) return "";
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
     }
-    form.addEventListener('submit', ev => { ev.preventDefault(); run(); });
-    run();
+
+    function formatTime(t) {
+      if (!t) return "";
+      return String(t).slice(0, 5);
+    }
+
+    function formatPerformers(performers) {
+      if (!Array.isArray(performers) || performers.length === 0) return "";
+      return performers
+        .map((p) => (typeof p === "string" ? p : p?.name || ""))
+        .filter(Boolean)
+        .join("、");
+    }
+
+    function resolveEventUrls(ev, linkInfo, venueName) {
+      const fallbackUrl = VENUE_OFFICIAL_URLS[venueName] || "";
+      const sourceUrl = linkInfo?.sourceUrl || ev.sourceUrl || ev.source_url || ev.crawlSourceUrl || fallbackUrl;
+      const ticketUrl = linkInfo?.ticketUrl || ev.ticketUrl || ev.ticket_url || ev.url || sourceUrl || fallbackUrl;
+      return { sourceUrl, ticketUrl };
+    }
+
+    function getTicketButtonLabel(ticketUrl) {
+      if (!ticketUrl) return "立即購票 →";
+      const u = ticketUrl.toLowerCase();
+      if (u.includes("indievox.com")) return "立即購票（iNDIEVOX）→";
+      if (u.includes("kktix.")) return "立即購票（KKTIX）→";
+      if (u.includes("tixcraft.com")) return "立即購票（拓元售票）→";
+      if (u.includes("accupass.com")) return "立即購票（Accupass）→";
+      if (u.includes("ticketplus.com.tw")) return "立即購票（Ticket Plus）→";
+      if (u.includes("opentix.life")) return "立即購票（OPENTIX）→";
+      if (u.includes("klook.com")) return "立即購票（Klook）→";
+      if (u.includes("famiticket.com")) return "立即購票（FamiTicket）→";
+      if (u.includes("ibon.com.tw")) return "立即購票（ibon 售票）→";
+      if (u.includes("forms.gle") || u.includes("docs.google.com/forms")) return "立即購票（線上表單）→";
+      return "立即購票 →";
+    }
+
+    async function loadEvents() {
+      statusEl.textContent = "載入演出資料中…";
+      const params = new URLSearchParams();
+      const q = document.getElementById("q").value.trim();
+      const district = document.getElementById("district").value;
+      const genre = document.getElementById("genre").value;
+      if (q) params.set("q", q);
+      if (district) params.set("district", district);
+      if (genre) params.set("genre", genre);
+
+      try {
+        const queryStr = params.toString();
+        const url = "/api/events" + (queryStr ? "?" + queryStr : "");
+        const [res, linkRes] = await Promise.all([
+          fetch(url, { credentials: "same-origin", cache: "no-store" }),
+          fetch("/api/events/links", { credentials: "same-origin", cache: "no-store" }).catch(() => null)
+        ]);
+        if (!res.ok) {
+          throw new Error(`伺服器回應錯誤（HTTP ${res.status}）`);
+        }
+        const events = await res.json();
+        const linkMap = linkRes && linkRes.ok ? await linkRes.json().catch(() => ({})) : {};
+
+        if (!Array.isArray(events) || events.length === 0) {
+          statusEl.textContent = "目前沒有符合條件的演出資料（若剛啟動伺服器，背景爬蟲可能仍在抓取三大場館官網，請過幾秒後點「查詢演出」重整）。";
+          listEl.innerHTML = "";
+          return;
+        }
+
+        statusEl.textContent = `共找到 ${events.length} 場近期演出`;
+        listEl.innerHTML = events
+          .map((ev) => {
+            const venueName = ev.venueName || ev.venue?.name || "未指定場館";
+            const venueDistrict = ev.district || ev.venue?.district || "";
+            const dateText = ev.date || ev.eventDate || "";
+            const timeText = formatTime(ev.startTime || ev.time);
+            const perfText = formatPerformers(ev.performers);
+            const linkInfo = ev.id != null ? linkMap[String(ev.id)] : null;
+            const { sourceUrl, ticketUrl } = resolveEventUrls(ev, linkInfo, venueName);
+            const ticketBtnLabel = getTicketButtonLabel(ticketUrl);
+
+            return `
+              <li class="card${ev.promoted ? " promoted" : ""}">
+                <div>
+                  ${dateText ? `<span class="date">${escapeHtml(dateText)}${timeText ? " " + escapeHtml(timeText) : ""}</span>` : ""}
+                  ${ev.genre ? `<span class="tag">${escapeHtml(ev.genre)}</span>` : ""}
+                </div>
+                <h3>${escapeHtml(ev.title)}</h3>
+                <p><strong>${escapeHtml(venueName)}</strong>${venueDistrict ? `（${escapeHtml(venueDistrict)}）` : ""}</p>
+                ${perfText ? `<p class="muted">演出陣容：${escapeHtml(perfText)}</p>` : ""}
+                <p class="source-line">來源：${
+                  sourceUrl
+                    ? `<a class="source-link" href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(sourceUrl)}</a>`
+                    : `${escapeHtml(venueName)} 官方活動資訊`
+                }</p>
+                <a href="${escapeHtml(ticketUrl || "#")}" target="_blank" rel="noopener noreferrer">${escapeHtml(ticketBtnLabel)}</a>
+              </li>
+            `;
+          })
+          .join("");
+      } catch (err) {
+        statusEl.textContent = "無法載入演出資料：" + err.message;
+        listEl.innerHTML = "";
+      }
+    }
+
+    formEl.addEventListener("submit", (e) => {
+      e.preventDefault();
+      loadEvents();
+    });
+
+    document.getElementById("reset-btn").addEventListener("click", () => {
+      formEl.reset();
+      loadEvents();
+    });
+
+    loadEvents();
   </script>
 </body>
 </html>

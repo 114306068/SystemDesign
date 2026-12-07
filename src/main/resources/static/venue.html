@@ -2,8 +2,8 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>場地後台｜Gig Radar</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gig Radar — 場地管理後台</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -11,150 +11,261 @@
     <h1>Gig Radar <span>演出雷達</span></h1>
     <nav>
       <a href="index.html">演出查詢</a>
-      <a href="slots.html">場地空檔</a>
-      <a href="merch.html">周邊預購</a>
-      <a href="/docs" target="_blank">API 文件</a>
+      <a href="venue.html" class="active">場地管理後台</a>
+      <a href="account.html">我的帳號</a>
     </nav>
   </header>
 
   <main>
-    <div class="panels">
+    <p id="status" class="muted">載入場地管理資料中…</p>
+
+    <div class="panels" id="venue-panels" hidden>
+      <!-- 左欄：待審核的場地租借申請 + 已發布的可租借空檔 -->
       <div>
-        <section class="panel">
-          <h2>3.4 我的檔期與申請</h2>
-          <ul id="slots" class="list"></ul>
-        </section>
+        <div class="panel">
+          <h2>待審核的場地租借申請</h2>
+          <ul class="list" id="app-list"></ul>
+          <p id="app-msg" class="msg"></p>
+        </div>
+
+        <div class="panel">
+          <h2>本場館已發布的可租借空檔</h2>
+          <ul class="list" id="my-slot-list"></ul>
+        </div>
       </div>
 
+      <!-- 右欄：發布新場地空檔 + 場館資料設定 -->
       <div>
-        <section class="panel">
-          <h2>3.1 上架空檔</h2>
-          <form id="slot-form" class="stack">
-            <label>場館 <select name="venue_id" required></select></label>
-            <label>日期 <input type="date" name="slot_date" required></label>
-            <label>開始 <input type="time" name="start_time" value="19:00" required></label>
-            <label>結束 <input type="time" name="end_time" value="22:00" required></label>
-            <label>場租 <input type="number" name="rent" min="0" required></label>
-            <label>即期優惠價（選填）<input type="number" name="last_minute_rent" min="0"></label>
-            <label>申請截止（選填）<input type="datetime-local" name="apply_deadline"></label>
-            <label><input type="checkbox" name="allow_co_performance"> 共演招募</label>
-            <label>共演組數 <input type="number" name="max_performers" min="2" max="5" value="2"></label>
-            <button type="submit">上架</button>
+        <div class="panel">
+          <h2>發布新的可租借空檔</h2>
+          <form class="stack" id="slot-form">
+            <label>選擇場館
+              <select id="slot-venue" required></select>
+            </label>
+            <label>演出日期
+              <input type="date" id="slot-date" required>
+            </label>
+            <label>開始時間
+              <input type="time" id="slot-start" value="19:00" required>
+            </label>
+            <label>結束時間
+              <input type="time" id="slot-end" value="22:00" required>
+            </label>
+            <label>標準場租（NT$）
+              <input type="number" id="slot-rent" min="0" step="500" value="30000" required>
+            </label>
+            <label>即期優惠價（選填，NT$）
+              <input type="number" id="slot-deal" min="0" step="500" placeholder="未填則依標準場租計費">
+            </label>
+            <label>
+              <input type="checkbox" id="slot-co"> 開放多組表演者共演招募
+            </label>
+            <button type="submit">上架可租借空檔</button>
           </form>
           <p id="slot-msg" class="msg"></p>
-        </section>
+        </div>
 
-        <section class="panel">
-          <h2>我的場館</h2>
-          <ul id="venues" class="list"></ul>
-          <form id="claim-form" style="margin-top: .8rem">
-            <label>認領平台上的場館 <select name="venue"></select></label>
-            <button type="submit">申請認領</button>
-          </form>
-          <details style="margin-top: .8rem">
-            <summary>平台上沒有？登記新場館</summary>
-            <form id="register-form" class="stack">
-              <label>名稱 <input name="name" required maxlength="150"></label>
-              <label>地區 <input name="district" required maxlength="20" placeholder="例：大安區"></label>
-              <label>地址 <input name="address" maxlength="255"></label>
-              <label>容納人數 <input type="number" name="capacity" min="1"></label>
-              <button type="submit">送出審核</button>
+        <div class="panel">
+          <h2>我管理的場館</h2>
+          <ul class="list" id="my-venue-list"></ul>
+          <hr style="border:0; border-top:1px solid var(--line); margin:1rem 0;">
+          <details id="create-venue-box">
+            <summary>+ 新增 / 建立我的 Live House 場館</summary>
+            <form class="stack" id="venue-create-form" style="margin-top:0.85rem;">
+              <label>場館名稱
+                <input id="v-name" placeholder="例如：公館小河岸 / 台北展演空間" required>
+              </label>
+              <label>所在行政區
+                <select id="v-district">
+                  <option>中正區</option>
+                  <option>大安區</option>
+                  <option>文山區</option>
+                  <option>信義區</option>
+                  <option>中山區</option>
+                  <option>萬華區</option>
+                </select>
+              </label>
+              <label>詳細地址
+                <input id="v-address" placeholder="台北市..." required>
+              </label>
+              <label>容納人數
+                <input type="number" id="v-cap" value="300" min="10" required>
+              </label>
+              <button type="submit">建立場館並開始發布空檔</button>
             </form>
+            <p id="venue-create-msg" class="msg"></p>
           </details>
-          <p id="venue-msg" class="msg"></p>
-          <p class="muted">認領或登記後，由平台管理者審核通過，才能上架空檔。</p>
-        </section>
+        </div>
       </div>
     </div>
   </main>
 
-  <script src="app.js"></script>
+  <script src="nav.js"></script>
   <script>
-    const $ = id => document.getElementById(id);
+    const statusEl = document.getElementById("status");
+    const panelsEl = document.getElementById("venue-panels");
 
-    requireRole('venue').then(me => me && reloadAll());
-
-    function reloadAll() {
-      loadVenues();
-      loadSlots();
+    async function api(url, opts = {}) {
+      const res = await fetch(url, {
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+        ...opts
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || data.error || `HTTP ${res.status}`);
+      return data;
     }
 
-    // ---------- 場館與認領 ----------
-    async function loadVenues() {
-      const [mine, all] = await Promise.all([api('/api/me/venues'), api('/api/venues')]);
-      $('venues').innerHTML = mine.length ? mine.map(v => `
-        <li><span><strong>${esc(v.name)}</strong><br><span class="muted">${esc(v.district)}</span></span>
-            ${badge(v.claim_status, CLAIM_LABEL)}</li>`).join('')
-        : emptyLi('還沒有場館');
-      const approved = mine.filter(v => v.claim_status === 'approved');
-      const sel = $('slot-form').venue_id;
-      sel.innerHTML = '';
-      approved.forEach(v => sel.add(new Option(v.name, v.id)));
-      if (!approved.length) sel.add(new Option('（還沒有審核通過的場館）', ''));
-      const claim = $('claim-form').venue;
-      claim.innerHTML = '';
-      all.filter(v => v.claim_status === 'unclaimed' || v.claim_status === 'rejected')
-         .forEach(v => claim.add(new Option(`${v.name}（${v.district}）`, v.id)));
+    async function init() {
+      let me;
+      try {
+        me = await api("/api/auth/me");
+      } catch (_) {
+        statusEl.innerHTML = '請先 <a href="login.html">登入場地方帳號</a> 以管理場館與審核租借申請。';
+        return;
+      }
+
+      if (me.role !== "venue" && me.role !== "admin") {
+        statusEl.textContent = "此頁面僅限「場地方」帳號使用。";
+        return;
+      }
+
+      statusEl.textContent = `歡迎回來，${me.name || me.email}（場地方管理介面｜僅處理場地檔期與租借接洽）`;
+      panelsEl.hidden = false;
+
+      await loadAll();
     }
 
-    onSubmit('claim-form', 'venue-msg', async f => {
-      await api(`/api/venues/${f.venue.value}/claim`, { method: 'POST' });
-      loadVenues();
-    }, '已送出認領申請，等管理者審核');
+    async function loadAll() {
+      const venues = await api("/api/venues/mine").catch(() => []);
+      const venueSelect = document.getElementById("slot-venue");
+      const myVenueList = document.getElementById("my-venue-list");
 
-    onSubmit('register-form', 'venue-msg', async f => {
-      await api('/api/me/venues', { method: 'POST', body: formBody(f) });
-      f.reset();
-      loadVenues();
-    }, '已送出，等管理者審核');
+      if (!venues.length) {
+        venueSelect.innerHTML = '<option value="">尚無場館，請先在右下角建立場館</option>';
+        myVenueList.innerHTML = '<li class="empty">你尚未綁定任何場館，請展開下方「新增 / 建立我的 Live House 場館」建立後即可上架空檔！</li>';
+        document.getElementById("create-venue-box").open = true;
+      } else {
+        venueSelect.innerHTML = venues
+          .map((v) => `<option value="${v.id}">${v.name}（${v.district || ""}）</option>`)
+          .join("");
+        myVenueList.innerHTML = venues
+          .map((v) => `<li><span><strong>${v.name}</strong><br><span class="muted">${v.address || v.district || ""}・容納 ${v.capacity || "—"} 人</span></span><span class="badge approved">已驗證</span></li>`)
+          .join("");
+      }
 
-    // ---------- 3.1 上架 ----------
-    $('slot-form').slot_date.value = new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10);
-    onSubmit('slot-form', 'slot-msg', async f => {
-      const body = formBody(f);
-      body.venue_id = Number(body.venue_id);
-      if (!body.allow_co_performance) body.max_performers = 1;
-      await api('/api/slots', { method: 'POST', body });
-      loadSlots();
-    }, '已上架，表演者可以在「場地空檔」看到');
+      const appList = document.getElementById("app-list");
+      const apps = await api("/api/venue-applications/incoming").catch(() => []);
+      if (!apps.length) {
+        appList.innerHTML = '<li class="empty">目前沒有待審核的場地租借申請。</li>';
+      } else {
+        appList.innerHTML = apps
+          .map((a) => `
+            <li>
+              <span>
+                <strong>${a.applicantName || "表演者"}</strong> 申請 <strong>${a.venueName || ""}</strong>（${a.slotDate || ""} ${a.startTime || ""}）<br>
+                <span class="muted">${a.note || "演出場地租借申請"}</span>
+              </span>
+              <div class="actions">
+                ${a.status === "pending"
+                  ? `<button type="button" onclick="decideApp(${a.id}, 'accept')">核准租借</button>
+                     <button type="button" class="secondary" onclick="decideApp(${a.id}, 'reject')">婉拒</button>`
+                  : `<span class="badge ${a.status}">${a.status === "accepted" ? "已核准" : "已婉拒"}</span>`}
+              </div>
+            </li>`)
+          .join("");
+      }
 
-    // ---------- 3.4 檔期與申請 ----------
-    async function loadSlots() {
-      const list = await api('/api/me/slots');
-      $('slots').innerHTML = list.length ? list.map(({ slot: s, event_id, requests }) => `
-        <li style="display: block">
-          <div style="display: flex; justify-content: space-between; gap: 1rem">
-            <span><strong>${fmtDate(s.slot_date)} ${s.start_time.slice(0, 5)}–${s.end_time.slice(0, 5)}</strong>
-              ${badge(s.status, SLOT_LABEL)}<br>
-              <span class="muted">${esc(s.venue.name)}｜場租 NT$${money(s.effective_rent)}
-                ${s.allow_co_performance ? `｜共演 ${s.max_performers} 組` : ''}
-                ${event_id ? '｜演出已建立' : ''}</span></span>
-            ${s.status === 'open' ? `<button class="secondary" onclick="closeSlot(${s.id})">下架</button>` : ''}
-          </div>
-          <ul class="sub">${requests.length ? requests.map(r => `
-            <li style="display: flex; justify-content: space-between; gap: 1rem">
-              <span>🎸 ${esc(r.performer.name)} ${badge(r.status, MATCH_LABEL)}
-                ${r.final_rent != null ? `NT$${money(r.final_rent)}` : ''}
-                ${r.message ? `<br><span class="muted">「${esc(r.message)}」</span>` : ''}</span>
-              ${r.status === 'pending' ? `<span class="actions">
-                <button onclick="decide(${r.id}, 'accept')">確認</button>
-                <button class="secondary" onclick="decide(${r.id}, 'reject')">婉拒</button></span>` : ''}
-            </li>`).join('') : emptyLi('還沒有申請')}</ul>
-        </li>`).join('')
-        : emptyLi('還沒有上架任何檔期');
+      const mySlotList = document.getElementById("my-slot-list");
+      const slots = await api("/api/slots").catch(() => []);
+      const myVenueIds = new Set(venues.map((v) => v.id));
+      const mySlots = slots.filter((s) => myVenueIds.has(s.venueId));
+      if (!mySlots.length) {
+        mySlotList.innerHTML = '<li class="empty">尚無已發布的可租借空檔。</li>';
+      } else {
+        mySlotList.innerHTML = mySlots
+          .map((s) => `
+            <li>
+              <span>
+                <strong>${s.venueName}</strong>｜${s.slotDate} ${s.startTime}–${s.endTime}<br>
+                <span class="muted">標準場租 NT$${Number(s.baseRent).toLocaleString()}${s.lastMinuteRent ? `（即期優惠 NT$${Number(s.lastMinuteRent).toLocaleString()}）` : ""}</span>
+              </span>
+              <span class="badge ${s.status}">${s.status === "open" ? "開放申請中" : "已預訂"}</span>
+            </li>`)
+          .join("");
+      }
     }
 
-    async function decide(requestId, action) {
-      if (action === 'accept' && !confirm('確認後會自動建立演出、通知追蹤者，並向表演者收取場租。確定？')) return;
-      try { await api(`/api/requests/${requestId}/${action}`, { method: 'POST' }); } catch (e) { alert(e.message); }
-      loadSlots();
+    async function decideApp(id, action) {
+      const msg = document.getElementById("app-msg");
+      try {
+        await api(`/api/venue-applications/${id}/${action}`, { method: "POST" });
+        msg.className = "msg ok";
+        msg.textContent = action === "accept" ? "已核准租借申請！" : "已婉拒該筆申請。";
+        await loadAll();
+      } catch (err) {
+        msg.className = "msg error";
+        msg.textContent = err.message;
+      }
     }
 
-    async function closeSlot(slotId) {
-      if (!confirm('下架後，還在等待的申請會一併婉拒。確定？')) return;
-      try { await api(`/api/slots/${slotId}/close`, { method: 'POST' }); } catch (e) { alert(e.message); }
-      loadSlots();
-    }
+    document.getElementById("slot-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById("slot-msg");
+      const venueId = Number(document.getElementById("slot-venue").value);
+      if (!venueId) {
+        msg.className = "msg error";
+        msg.textContent = "請先建立並選擇一個場館。";
+        return;
+      }
+      try {
+        const dealVal = document.getElementById("slot-deal").value;
+        await api("/api/slots", {
+          method: "POST",
+          body: JSON.stringify({
+            venueId,
+            slotDate: document.getElementById("slot-date").value,
+            startTime: document.getElementById("slot-start").value,
+            endTime: document.getElementById("slot-end").value,
+            baseRent: Number(document.getElementById("slot-rent").value),
+            lastMinuteRent: dealVal ? Number(dealVal) : null,
+            allowCoPerformance: document.getElementById("slot-co").checked
+          })
+        });
+        msg.className = "msg ok";
+        msg.textContent = "已成功發布新的可租借空檔！";
+        e.target.reset();
+        await loadAll();
+      } catch (err) {
+        msg.className = "msg error";
+        msg.textContent = err.message;
+      }
+    });
+
+    document.getElementById("venue-create-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById("venue-create-msg");
+      try {
+        await api("/api/venues", {
+          method: "POST",
+          body: JSON.stringify({
+            name: document.getElementById("v-name").value.trim(),
+            district: document.getElementById("v-district").value,
+            address: document.getElementById("v-address").value.trim(),
+            capacity: Number(document.getElementById("v-cap").value)
+          })
+        });
+        msg.className = "msg ok";
+        msg.textContent = "場館建立成功！現在可以選擇該場館上架空檔了。";
+        e.target.reset();
+        await loadAll();
+      } catch (err) {
+        msg.className = "msg error";
+        msg.textContent = err.message;
+      }
+    });
+
+    init();
   </script>
 </body>
 </html>
