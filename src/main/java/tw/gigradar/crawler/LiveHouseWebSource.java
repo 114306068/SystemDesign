@@ -21,6 +21,7 @@ import tw.gigradar.task.RealVenueSeeder;
  * 真實場館節目爬蟲（Legacy Taipei / The Wall Live House / 女巫店）。
  * 1. 「來源 (sourceUrl)」記錄該場演出的官方活動詳情網址。
  * 2. 「立即購票 (ticketUrl)」深入活動內頁擷取實際售票網站連結（iNDIEVOX / KKTIX / 拓元 / Accupass 等）。
+ * 3. 「演出簡介 (description)」擷取活動內文、演出陣容說明、票價與進場時間。
  */
 @Component
 public class LiveHouseWebSource implements Source {
@@ -28,6 +29,7 @@ public class LiveHouseWebSource implements Source {
     private static final Logger log = LoggerFactory.getLogger(LiveHouseWebSource.class);
     private static final String USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
     private static final int TIMEOUT_MS = 15_000;
+    private static final int MAX_DESCRIPTION_LENGTH = 1500;
 
     // 支援 2026-12-04、2026/12/04、2026.12.04
     private static final Pattern FULL_DATE = Pattern.compile("(20\\d{2})\\s*[/\\-.年]\\s*(\\d{1,2})\\s*[/\\-.月]\\s*(\\d{1,2})");
@@ -39,6 +41,9 @@ public class LiveHouseWebSource implements Source {
     // 支援女巫店標題格式：「12 . 05 Sat 19:30 to 21:00」或「12.05 Sat 19:30 to 21:00」
     private static final Pattern WITCH_HEADER = Pattern.compile(
             "(\\d{1,2})\\s*\\.\\s*(\\d{1,2})\\s+(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\\s+(\\d{1,2}:\\d{2})\\s+to\\s+\\d{1,2}:\\d{2}"
+    );
+    private static final Pattern WITCH_META_BREAK = Pattern.compile(
+            "\\s*(?=(?:日期｜|時間｜|票價｜|啟售｜|open：|OPEN：|start：|START：|演出配置：|好朋友點名簿：|注意事項：))"
     );
     private static final Pattern WALL_CN_DATE = Pattern.compile("(?:(20\\d{2})\\s*年\\s*)?(\\d{1,2})\\s*月\\s*(\\d{1,2})\\s*日");
     private static final Pattern WALL_TIME = Pattern.compile("[·•|]\\s*(\\d{1,2}:\\d{2})");
@@ -79,8 +84,10 @@ public class LiveHouseWebSource implements Source {
             "google.com/maps"
     );
 
+    private record DetailPageInfo(String ticketUrl, String description) {}
+
     private final RealVenueSeeder seeder;
-    private final Map<String, String> detailTicketCache = new HashMap<>();
+    private final Map<String, DetailPageInfo> detailPageCache = new HashMap<>();
 
     public LiveHouseWebSource(RealVenueSeeder seeder) {
         this.seeder = seeder;
@@ -95,7 +102,7 @@ public class LiveHouseWebSource implements Source {
     public List<RawEvent> fetch() {
         // 先清除舊的爬蟲演出，避免殘留錯亂或空白標題資料
         seeder.purgeOldCrawledEvents();
-        detailTicketCache.clear();
+        detailPageCache.clear();
 
         List<RawEvent> results = new ArrayList<>();
         Set<String> seen = new HashSet<>();
@@ -187,10 +194,10 @@ public class LiveHouseWebSource implements Source {
                 String title = extractLegacyProgramTitle(candidate, cText);
                 if (isBadTitle(title)) continue;
 
-                String eventPageUrl = extractPrimaryEventLink(candidate, url);
-                String ticketUrl = resolveTicketUrl(candidate, eventPageUrl);
-
                 if (!dedupKeys.add(dateStr + "|" + title)) continue;
+
+                String eventPageUrl = extractPrimaryEventLink(candidate, url);
+                DetailPageInfo detail = resolveDetailPage(candidate, eventPageUrl, title);
 
                 list.add(new RawEvent(
                         title,
@@ -199,10 +206,11 @@ public class LiveHouseWebSource implements Source {
                         extractTime(cText, "20:00"),
                         extractPerformers(title),
                         "indie",
-                        ticketUrl,
-                        eventPageUrl
+                        detail.ticketUrl(),
+                        eventPageUrl,
+                        detail.description()
                 ));
-                log.debug("[Legacy Taipei 官網] 納入場次：{} | {} | 來源={} | 購票={}", dateStr, title, eventPageUrl, ticketUrl);
+                log.debug("[Legacy Taipei 官網] 納入場次：{} | {} | 來源={} | 購票={}", dateStr, title, eventPageUrl, detail.ticketUrl());
             }
         } catch (Exception e) {
             log.warn("抓取 Legacy 失敗: {}", e.getMessage());
@@ -230,7 +238,6 @@ public class LiveHouseWebSource implements Source {
                 if (cText.contains("©") || cText.contains("隱私權政策") || cText.contains("使用條款")) continue;
 
                 String eventPageUrl = extractPrimaryEventLink(candidate, url);
-                // 排除非演出之音樂新聞或專欄文章連結
                 if (eventPageUrl.contains("/news/") || eventPageUrl.contains("/article/") || eventPageUrl.contains("/blog/")) {
                     continue;
                 }
@@ -282,9 +289,9 @@ public class LiveHouseWebSource implements Source {
                     }
                 }
 
-                String ticketUrl = resolveTicketUrl(candidate, eventPageUrl);
-
                 if (!dedupKeys.add(dateStr + "|" + title)) continue;
+
+                DetailPageInfo detail = resolveDetailPage(candidate, eventPageUrl, title);
 
                 list.add(new RawEvent(
                         title,
@@ -293,10 +300,11 @@ public class LiveHouseWebSource implements Source {
                         extractWallTime(cText, "20:00"),
                         extractPerformers(title),
                         "rock",
-                        ticketUrl,
-                        eventPageUrl
+                        detail.ticketUrl(),
+                        eventPageUrl,
+                        detail.description()
                 ));
-                log.debug("[The Wall 官網] 納入場次：{} | {} | 來源={} | 購票={}", dateStr, title, eventPageUrl, ticketUrl);
+                log.debug("[The Wall 官網] 納入場次：{} | {} | 來源={} | 購票={}", dateStr, title, eventPageUrl, detail.ticketUrl());
             }
         } catch (Exception e) {
             log.warn("抓取 The Wall 失敗: {}", e.getMessage());
@@ -355,7 +363,6 @@ public class LiveHouseWebSource implements Source {
                 return href;
             }
         }
-        // 第一輪：優先尋找單場活動詳細頁（如 /gigs/xxx、/program/xxx、/event/xxx）
         for (Element a : candidate.select("a[href]")) {
             String href = a.absUrl("href");
             if (href.isBlank() || href.startsWith("javascript:") || href.equals(fallbackUrl) || isTicketingDomain(href)) {
@@ -367,7 +374,6 @@ public class LiveHouseWebSource implements Source {
                 return href;
             }
         }
-        // 第二輪：取非售票平台且非列表首頁的站內連結
         for (Element a : candidate.select("a[href]")) {
             String href = a.absUrl("href");
             if (!href.isBlank() && !href.startsWith("javascript:") && !href.equals(fallbackUrl) && !isTicketingDomain(href)) {
@@ -377,48 +383,135 @@ public class LiveHouseWebSource implements Source {
         return fallbackUrl;
     }
 
-    /** 先從列表卡片尋找售票網址；若無則自動進入該場活動內頁（eventPageUrl）抓取實際售票網站 */
-    private String resolveTicketUrl(Element candidate, String eventPageUrl) {
+    /** 整合擷取購票連結與活動詳情內文（同一活動內頁只連線一次） */
+    private DetailPageInfo resolveDetailPage(Element candidate, String eventPageUrl, String title) {
         String cardTicket = findBestTicketUrlInElement(candidate, eventPageUrl);
-        if (cardTicket != null && !cardTicket.equals(eventPageUrl)) {
-            return cardTicket;
-        }
+        String cardSummary = extractCardFallbackDescription(candidate, title);
+
         if (eventPageUrl == null || eventPageUrl.isBlank()
                 || eventPageUrl.equals("https://www.legacy.com.tw/page/programlist/")
                 || eventPageUrl.equals("https://www.artists.tw/gigs/venue/the-wall/")) {
-            return eventPageUrl;
+            return new DetailPageInfo(cardTicket != null ? cardTicket : eventPageUrl, cardSummary);
         }
-        return fetchTicketUrlFromDetailPage(eventPageUrl);
+
+        DetailPageInfo cached = fetchDetailPageInfo(eventPageUrl, title);
+        String finalTicket = (cardTicket != null && !cardTicket.equals(eventPageUrl))
+                ? cardTicket
+                : cached.ticketUrl();
+        String finalDesc = (cached.description() != null && !cached.description().isBlank())
+                ? cached.description()
+                : cardSummary;
+        return new DetailPageInfo(finalTicket, finalDesc);
     }
 
-    /** 進入單場活動內頁爬取實際售票平台網址（具網址快取，避免重複連線） */
-    private String fetchTicketUrlFromDetailPage(String eventPageUrl) {
-        if (detailTicketCache.containsKey(eventPageUrl)) {
-            return detailTicketCache.get(eventPageUrl);
+    /** 進入單場活動內頁同時爬取售票平台網址與活動介紹內文 */
+    private DetailPageInfo fetchDetailPageInfo(String eventPageUrl, String title) {
+        if (detailPageCache.containsKey(eventPageUrl)) {
+            return detailPageCache.get(eventPageUrl);
         }
-        String resolved = eventPageUrl;
+        String resolvedTicket = eventPageUrl;
+        String description = null;
         try {
             Document detailDoc = Jsoup.connect(eventPageUrl)
                     .userAgent(USER_AGENT)
                     .referrer(eventPageUrl)
                     .timeout(8_000)
                     .get();
-            String found = findBestTicketUrlInElement(detailDoc.body(), eventPageUrl);
-            if (found != null && !found.isBlank()) {
-                resolved = found;
+            String foundTicket = findBestTicketUrlInElement(detailDoc.body(), eventPageUrl);
+            if (foundTicket != null && !foundTicket.isBlank()) {
+                resolvedTicket = foundTicket;
             }
+            description = extractDetailPageDescription(detailDoc, title);
         } catch (Exception e) {
-            log.debug("讀取活動內頁售票連結略過 ({}): {}", eventPageUrl, e.getMessage());
+            log.debug("讀取活動內頁略過 ({}): {}", eventPageUrl, e.getMessage());
         }
-        detailTicketCache.put(eventPageUrl, resolved);
-        return resolved;
+        DetailPageInfo info = new DetailPageInfo(resolvedTicket, description);
+        detailPageCache.put(eventPageUrl, info);
+        return info;
+    }
+
+    /** 從活動詳情頁擷取乾淨的節目介紹、票價與入場時間資訊 */
+    private static String extractDetailPageDescription(Document doc, String title) {
+        if (doc == null || doc.body() == null) return null;
+        Element root = doc.body().clone();
+        root.select("script, style, nav, header, footer, iframe, noscript, button, svg, form, " +
+                ".breadcrumb, .breadcrumbs, .related, .recommend, .share, .social, .cookie, .modal").remove();
+
+        Element container = null;
+        for (String selector : List.of(
+                "article", "main", ".entry-content", ".post-content", ".program-content",
+                ".event-content", ".gig-content", ".content", ".detail", "[class*=content]", "[class*=detail]")) {
+            Element el = root.selectFirst(selector);
+            if (el != null && normalizeSpaces(el.text()).length() >= 30) {
+                container = el;
+                break;
+            }
+        }
+        if (container == null) {
+            container = root;
+        }
+
+        container.select("br").after("\\n");
+        container.select("p, li, h2, h3, h4, tr").after("\\n");
+        String rawText = container.text().replace("\\n", "\n");
+
+        List<String> lines = new ArrayList<>();
+        Set<String> seenLines = new HashSet<>();
+        String normalizedTitle = normalizeSpaces(title);
+
+        for (String rawLine : rawText.split("\n")) {
+            String line = normalizeSpaces(rawLine);
+            if (line.length() < 2) continue;
+            if (line.equals(normalizedTitle)) continue;
+            if (isBoilerplateLine(line)) continue;
+            if (seenLines.add(line)) {
+                lines.add(line);
+            }
+        }
+
+        if (lines.isEmpty()) return null;
+        String joined = String.join("\n", lines).trim();
+        return truncateCleanly(joined, MAX_DESCRIPTION_LENGTH);
+    }
+
+    /** 若沒有獨立內頁時，嘗試從列表卡片擷取票價或補充資訊 */
+    private static String extractCardFallbackDescription(Element candidate, String title) {
+        if (candidate == null) return null;
+        String full = normalizeSpaces(candidate.text());
+        if (full.length() <= title.length() + 8) return null;
+        String stripped = full.replace(title, "").trim();
+        if (stripped.length() < 8 || isBoilerplateLine(stripped)) return null;
+        return truncateCleanly(stripped, 300);
+    }
+
+    private static boolean isBoilerplateLine(String line) {
+        String lower = line.toLowerCase();
+        return line.contains("©")
+                || line.contains("隱私權政策")
+                || line.contains("使用條款")
+                || line.contains("service@legacy.com.tw")
+                || line.equals("立即購票")
+                || line.equals("購票")
+                || line.equals("BUY")
+                || line.equals("回上一頁")
+                || line.equals("分享")
+                || lower.startsWith("http://")
+                || lower.startsWith("https://");
+    }
+
+    private static String truncateCleanly(String text, int maxLen) {
+        if (text == null || text.length() <= maxLen) return text;
+        int cut = text.lastIndexOf('\n', maxLen);
+        if (cut < maxLen / 2) {
+            cut = text.lastIndexOf(' ', maxLen);
+        }
+        return (cut > maxLen / 2 ? text.substring(0, cut) : text.substring(0, maxLen)).trim() + "…";
     }
 
     /** 從指定 DOM 區塊與純文字中擷取最精準的售票網站網址 */
     private static String findBestTicketUrlInElement(Element root, String eventPageUrl) {
         if (root == null) return null;
 
-        // 1. 優先比對已知售票平台網域（iNDIEVOX / KKTIX / 拓元 / Accupass / Ticket Plus / OPENTIX 等）
         for (Element a : root.select("a[href]")) {
             String href = a.absUrl("href");
             if (href.isBlank() || href.startsWith("javascript:")) continue;
@@ -427,8 +520,6 @@ public class LiveHouseWebSource implements Source {
             }
         }
 
-        // 2. 次之尋找帶有「購票 / 售票 / 預售 / BUY / Ticket」字樣且非場館資訊頁的外部連結
-        // 3. 若內頁將售票網址貼成純文字或放在 data-href / onclick / script 中，從文字與 HTML 擷取售票平台網址
         Matcher textUrlMatcher = URL_IN_TEXT.matcher(root.text());
         while (textUrlMatcher.find()) {
             String candidateUrl = textUrlMatcher.group(0).replaceAll("[.,;:!?]+$", "");
@@ -445,7 +536,6 @@ public class LiveHouseWebSource implements Source {
             }
         }
 
-        // 4. 若仍未命中已知售票網域，尋找活動內頁中明確另開視窗（target=_blank）的外部活動/報名連結
         for (Element a : root.select("a[target=_blank][href]")) {
             String href = a.absUrl("href");
             if (href.isBlank() || href.startsWith("javascript:") || href.equals(eventPageUrl)) continue;
@@ -532,6 +622,8 @@ public class LiveHouseWebSource implements Source {
                 String title = cleanWitchTitle(cleanedSegment);
                 if (isBadTitle(title)) continue;
 
+                String description = formatWitchDescription(cleanedSegment);
+
                 String year = month <= 4 ? "2027" : "2026";
                 String dateStr = year + "-" + pad2(String.valueOf(month)) + "-" + pad2(String.valueOf(day));
                 if (!dedupKeys.add(dateStr + "|" + title)) continue;
@@ -544,7 +636,8 @@ public class LiveHouseWebSource implements Source {
                         extractPerformers(title),
                         "folk",
                         ticketUrl,
-                        url
+                        url,
+                        description
                 ));
             }
         } catch (Exception e) {
@@ -552,6 +645,16 @@ public class LiveHouseWebSource implements Source {
         }
         log.info("[女巫店官網] 抓到 {} 筆", list.size());
         return list;
+    }
+
+    /** 將女巫店完整活動段落整理成易讀的多行介紹（含日期、時間、票價、演出配置與介紹內文） */
+    private static String formatWitchDescription(String rawSegment) {
+        if (rawSegment == null || rawSegment.isBlank()) return null;
+        String withoutFooter = rawSegment.split("(?:©\\s*Witch\\s*House|台北市新生南路三段56巷7號)")[0];
+        String normalized = normalizeSpaces(withoutFooter);
+        if (normalized.length() < 6) return null;
+        String formatted = WITCH_META_BREAK.matcher(normalized).replaceAll("\n").trim();
+        return truncateCleanly(formatted, MAX_DESCRIPTION_LENGTH);
     }
 
     private static String normalizeSpaces(String s) {
@@ -601,9 +704,9 @@ public class LiveHouseWebSource implements Source {
         if (raw == null) return "";
         String cutBeforeMeta = raw.split("(?:日期｜|時間｜|票價｜|啟售｜|open：|start：|演出配置：|好朋友點名簿：|©\\s*Witch\\s*House)")[0];
         String s = normalizeSpaces(cutBeforeMeta);
-        if (s.length() > 55) {
-            int cut = s.lastIndexOf(' ', 55);
-            s = cut > 12 ? s.substring(0, cut).trim() : s.substring(0, 55).trim();
+        if (s.length() > 80) {
+            int cut = s.lastIndexOf(' ', 80);
+            s = cut > 12 ? s.substring(0, cut).trim() : s.substring(0, 80).trim();
         }
         return s;
     }

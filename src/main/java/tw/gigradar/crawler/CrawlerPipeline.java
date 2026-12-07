@@ -6,7 +6,9 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -59,7 +61,6 @@ public class CrawlerPipeline {
     private static final Pattern TIME = Pattern.compile("(\\d{1,2})\\s*[:：點]\\s*(\\d{1,2})?");
     private static final Pattern AFTERNOON = Pattern.compile("(下午|晚上|晚間|pm|PM)");
 
-    /** 支援 2026/12/05、2026-12-05、12月5日(六)、12/5。沒寫年份時取今天以後最近的那一天。 */
     public static LocalDate parseDate(String text, LocalDate today) {
         Matcher m = FULL_DATE.matcher(text);
         if (m.find()) {
@@ -73,7 +74,6 @@ public class CrawlerPipeline {
         throw new IllegalArgumentException("無法解析日期：'" + text + "'");
     }
 
-    /** 支援 19:30、7:30PM、晚上7:30、下午3點。沒寫或看不懂就回傳 null。 */
     public static LocalTime parseTime(String text) {
         if (text == null || text.isBlank()) return null;
         Matcher m = TIME.matcher(text);
@@ -84,7 +84,6 @@ public class CrawlerPipeline {
         return LocalTime.of(hour, minute);
     }
 
-    /** 整理好格式的演出（日期時間已轉成標準型別）。 */
     public record CleanEvent(RawEvent raw, LocalDate eventDate, LocalTime startTime) {}
 
     public static CleanEvent normalize(RawEvent raw, LocalDate today) {
@@ -99,9 +98,92 @@ public class CrawlerPipeline {
         return normalize(raw, LocalDate.now());
     }
 
+    // ---------- 表演類型與風格判定（表演者優先 → 標題/陣容關鍵字 → 活動內文關鍵字 → 場館保底） ----------
+
+    private record Classification(String category, String genre) {}
+
+    private Classification classifyEvent(RawEvent raw, List<Performer> existingPerformers) {
+        // 1. 優先採用資料庫既有表演者的類型與風格（例如表演者自行認領設定、或先前已辨識過）
+        for (Performer p : existingPerformers) {
+            if (p.getGenre() != null && !p.getGenre().isBlank()) {
+                String cat = (p.getCategory() != null && !p.getCategory().isBlank())
+                        ? p.getCategory()
+                        : defaultCategoryForGenre(p.getGenre());
+                return new Classification(cat, p.getGenre());
+            }
+        }
+
+        // 2. 依演出標題與表演者名稱關鍵字推論
+        String primaryText = (raw.title() + " " + String.join(" ", raw.performers())).toLowerCase(Locale.ROOT);
+        Classification fromTitle = matchKeywords(primaryText);
+        if (fromTitle != null) {
+            return fromTitle;
+        }
+
+        // 3. 若標題為純意象命名，進一步從官網抓回的活動簡介推論
+        if (raw.description() != null && !raw.description().isBlank()) {
+            Classification fromDesc = matchKeywords(raw.description().toLowerCase(Locale.ROOT));
+            if (fromDesc != null) {
+                return fromDesc;
+            }
+        }
+
+        // 4. 最後才退回爬蟲提供的場館預設保底值
+        String fallbackGenre = (raw.genre() != null && !raw.genre().isBlank()) ? raw.genre().trim() : "indie";
+        return new Classification(defaultCategoryForGenre(fallbackGenre), fallbackGenre);
+    }
+
+    private static Classification matchKeywords(String text) {
+        if (containsAny(text, "漫才", "manzai")) {
+            return new Classification("comedy", "manzai");
+        }
+        if (containsAny(text, "即興劇", "improv")) {
+            return new Classification("comedy", "improv");
+        }
+        if (containsAny(text, "脫口秀", "單口", "stand-up", "standup", "open mic", "喜劇", "comedy", "卡米地")) {
+            return new Classification("comedy", "standup");
+        }
+        if (containsAny(text, "舞台劇", "劇場", "讀劇", "戲劇", "默劇", "theater", "theatre")) {
+            return new Classification("theater", "other");
+        }
+        if (containsAny(text, "講座", "對談", "座談", "工作坊", "分享會", "talk")) {
+            return new Classification("talk", "other");
+        }
+        if (containsAny(text, "jazz", "爵士", "藍調", "blues", "swing", "bossa")) {
+            return new Classification("music", "jazz");
+        }
+        if (containsAny(text, "electronic", "電子", "電音", "dj", "techno", "house", "synth", "合成器", "hip-hop", "hiphop", "嘻哈", "饒舌", "rap")) {
+            return new Classification("music", "electronic");
+        }
+        if (containsAny(text, "folk", "民謠", "不插電", "acoustic", "木吉他", "唱作", "吟唱")) {
+            return new Classification("music", "folk");
+        }
+        if (containsAny(text, "metal", "金屬", "龐克", "punk", "hardcore", "硬核", "post-rock", "後搖", "rock", "搖滾")) {
+            return new Classification("music", "rock");
+        }
+        if (containsAny(text, "r&b", "soul", "靈魂", "流行", "pop")) {
+            return new Classification("music", "pop");
+        }
+        return null;
+    }
+
+    private static String defaultCategoryForGenre(String genre) {
+        if (genre == null) return "music";
+        return switch (genre.toLowerCase(Locale.ROOT)) {
+            case "standup", "manzai", "improv", "comedy" -> "comedy";
+            default -> "music";
+        };
+    }
+
+    private static boolean containsAny(String text, String... keywords) {
+        for (String kw : keywords) {
+            if (text.contains(kw)) return true;
+        }
+        return false;
+    }
+
     // ---------- 1.3 比對並寫入 ----------
 
-    /** 一次寫入的統計。 */
     public static class RunResult {
         public int fetched;
         public int inserted;
@@ -110,7 +192,6 @@ public class CrawlerPipeline {
         public final List<String> skipped = new ArrayList<>();
     }
 
-    /** @param source 可為 null（例如測試、或之後表演者自行上架時共用這段邏輯） */
     @Transactional
     public RunResult upsertEvents(CrawlSource source, List<CleanEvent> cleaned) {
         RunResult result = new RunResult();
@@ -122,15 +203,27 @@ public class CrawlerPipeline {
                 result.skipped.add("未知場館「" + raw.venueName() + "」：" + raw.title());
                 continue;
             }
+
+            List<Performer> existingPerformers = raw.performers().stream()
+                    .map(dedup::findPerformer)
+                    .flatMap(Optional::stream)
+                    .toList();
+            Classification cls = classifyEvent(raw, existingPerformers);
+
             List<Performer> performers = raw.performers().stream()
-                    .map(name -> dedup.findOrCreatePerformer(name, raw.genre()))
+                    .map(name -> dedup.findOrCreatePerformer(name, cls.category(), cls.genre()))
                     .toList();
 
             Event existing = dedup.findDuplicateEvent(venue.getId(), ce.eventDate(), ce.startTime()).orElse(null);
             if (existing != null) {
                 if (existing.getStartTime() == null) existing.setStartTime(ce.startTime());
                 if (raw.ticketUrl() != null && !raw.ticketUrl().isBlank()) existing.setTicketUrl(raw.ticketUrl());
-                if (existing.getGenre() == null) existing.setGenre(raw.genre());
+                if (existing.getCategory() == null) existing.setCategory(cls.category());
+                if (existing.getGenre() == null) existing.setGenre(cls.genre());
+                if ((existing.getDescription() == null || existing.getDescription().isBlank())
+                        && raw.description() != null && !raw.description().isBlank()) {
+                    existing.setDescription(raw.description().strip());
+                }
                 if (raw.sourceUrl() != null && !raw.sourceUrl().isBlank()) existing.setSourceUrl(raw.sourceUrl());
                 if (existing.getCrawlSource() == null) existing.setCrawlSource(source);
                 if ((existing.getTitle() == null || existing.getTitle().isBlank()) && raw.title() != null && !raw.title().isBlank()) {
@@ -145,7 +238,11 @@ public class CrawlerPipeline {
             }
 
             Event event = new Event(raw.title(), venue, ce.eventDate(), ce.startTime(), EventSource.crawler);
-            event.setGenre(raw.genre());
+            event.setCategory(cls.category());
+            event.setGenre(cls.genre());
+            if (raw.description() != null && !raw.description().isBlank()) {
+                event.setDescription(raw.description().strip());
+            }
             event.setTicketUrl(raw.ticketUrl());
             event.setCrawlSource(source);
             event.setSourceUrl(raw.sourceUrl());
@@ -157,7 +254,6 @@ public class CrawlerPipeline {
         return result;
     }
 
-    /** 跑一個來源，並把結果寫進 crawl_runs。任何錯誤都會留下紀錄，不會讓整支程式掛掉。 */
     public CrawlRun runSource(CrawlSource source) {
         LocalDateTime startedAt = LocalDateTime.now();
         CrawlRun run;
@@ -198,12 +294,5 @@ public class CrawlerPipeline {
             log.warn("[警告] 來源 {} 狀態 {}：{}", source.getName(), run.getStatus(), run.getMessage());
         }
         return run;
-    }
-
-    private static boolean isSameEventTitle(String a, String b) {
-        if (a == null || b == null) return false;
-        String na = a.replaceAll("\\s+", "").toLowerCase();
-        String nb = b.replaceAll("\\s+", "").toLowerCase();
-        return na.equals(nb) || na.contains(nb) || nb.contains(na);
     }
 }

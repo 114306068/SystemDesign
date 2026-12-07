@@ -40,7 +40,6 @@ public class DedupService {
     /** 先比本名再比別名（都先正規化）。 */
     public Optional<Performer> findPerformer(String rawName) {
         String key = NameNormalizer.normalize(rawName);
-        // 雛型資料量小，直接全表比對；資料量變大時改成存 normalized 欄位並加索引
         for (Performer p : performers.findAll()) {
             if (NameNormalizer.normalize(p.getName()).equals(key)) return Optional.of(p);
         }
@@ -50,10 +49,27 @@ public class DedupService {
         return Optional.empty();
     }
 
-    /** 找不到就新建一個表演者（之後可由樂團本人認領）。 */
     public Performer findOrCreatePerformer(String rawName, String genre) {
-        return findPerformer(rawName)
-                .orElseGet(() -> performers.saveAndFlush(new Performer(rawName.strip(), genre)));
+        return findOrCreatePerformer(rawName, null, genre);
+    }
+
+    /** 找不到就新建表演者；若既有的表演者尚未設定類型或風格則自動補上。 */
+    public Performer findOrCreatePerformer(String rawName, String category, String genre) {
+        Optional<Performer> found = findPerformer(rawName);
+        if (found.isPresent()) {
+            Performer p = found.get();
+            boolean changed = false;
+            if (p.getCategory() == null && category != null) {
+                p.setCategory(category);
+                changed = true;
+            }
+            if (p.getGenre() == null && genre != null) {
+                p.setGenre(genre);
+                changed = true;
+            }
+            return changed ? performers.save(p) : p;
+        }
+        return performers.saveAndFlush(new Performer(rawName.strip(), category, genre));
     }
 
     public Optional<Venue> findVenue(String rawName) {
@@ -67,10 +83,6 @@ public class DedupService {
         return Optional.empty();
     }
 
-    /**
-     * 日期＋場館＋開演時間 相同 → 同一場。
-     * 沒有開演時間時，同場館同日期只有一場才視為同一場（資料庫的 UNIQUE 擋不到 NULL，所以在程式裡再比一次）。
-     */
     public Optional<Event> findDuplicateEvent(Integer venueId, LocalDate eventDate, LocalTime startTime) {
         List<Event> candidates = events.findByVenueIdAndEventDate(venueId, eventDate);
         if (startTime != null) {

@@ -42,6 +42,7 @@ USE gig_radar;
 
     create table events (
         id integer not null auto_increment,
+        category varchar(50),
         created_at datetime(6) not null,
         description longtext,
         event_date date not null,
@@ -125,6 +126,7 @@ USE gig_radar;
     create table performers (
         id integer not null auto_increment,
         bio longtext,
+        category varchar(50),
         created_at datetime(6) not null,
         genre varchar(50),
         name varchar(150) not null,
@@ -229,6 +231,9 @@ USE gig_radar;
 
     create index ix_events_event_date 
        on events (event_date);
+
+    create index ix_events_category 
+       on events (category);
 
     create index ix_events_genre 
        on events (genre);

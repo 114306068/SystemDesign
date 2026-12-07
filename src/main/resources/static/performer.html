@@ -36,17 +36,23 @@
           <label>開演時間
             <input type="time" id="ev-time" value="20:00" required>
           </label>
-          <label>音樂風格
-            <select id="ev-genre">
-              <option value="indie">獨立 Indie</option>
-              <option value="rock">搖滾 Rock</option>
-              <option value="folk">民謠 Folk</option>
-              <option value="jazz">爵士 Jazz</option>
-              <option value="electronic">電子 Electronic</option>
+          <label>表演類型
+            <select id="ev-category">
+              <option value="music">音樂演出</option>
+              <option value="comedy">喜劇脫口秀</option>
+              <option value="theater">劇場／戲劇</option>
+              <option value="talk">講座／對談</option>
+              <option value="other">其他展演</option>
             </select>
+          </label>
+          <label>演出風格
+            <select id="ev-genre"></select>
           </label>
           <label>購票連結（選填）
             <input type="url" id="ev-ticket" placeholder="https://...">
+          </label>
+          <label>演出簡介（選填）
+            <textarea id="ev-description" rows="4" placeholder="輸入節目介紹、演出陣容故事、票價資訊或入場須知…"></textarea>
           </label>
           <button type="submit">上架演出資訊</button>
         </form>
@@ -89,9 +95,58 @@
     const statusEl = document.getElementById("status");
     const eventsViewEl = document.getElementById("tab-events-view");
     const merchViewEl = document.getElementById("tab-merch-view");
+    const categoryEl = document.getElementById("ev-category");
+    const genreEl = document.getElementById("ev-genre");
     const currentTab =
       new URLSearchParams(location.search).get("tab") ||
       (location.hash === "#merch" ? "merch" : "events");
+
+    const CATEGORY_LABELS = {
+      music: "音樂演出",
+      comedy: "喜劇脫口秀",
+      theater: "劇場／戲劇",
+      talk: "講座／對談",
+      other: "其他展演"
+    };
+
+    const GENRE_LABELS = {
+      indie: "獨立 Indie",
+      rock: "搖滾／龐克 Rock",
+      folk: "民謠／創作 Folk",
+      pop: "流行／R&B Pop",
+      jazz: "爵士／藍調 Jazz",
+      electronic: "電子／嘻哈 Electronic",
+      standup: "單口喜劇 Stand-up",
+      manzai: "漫才 Manzai",
+      improv: "即興劇 Improv",
+      other: "綜合／其他"
+    };
+
+    const GENRES_BY_CATEGORY = {
+      music: [
+        { value: "indie", label: "獨立 Indie" },
+        { value: "rock", label: "搖滾／龐克 Rock" },
+        { value: "folk", label: "民謠／創作 Folk" },
+        { value: "pop", label: "流行／R&B Pop" },
+        { value: "jazz", label: "爵士／藍調 Jazz" },
+        { value: "electronic", label: "電子／嘻哈 Electronic" }
+      ],
+      comedy: [
+        { value: "standup", label: "單口喜劇 Stand-up" },
+        { value: "manzai", label: "漫才 Manzai" },
+        { value: "improv", label: "即興劇 Improv" }
+      ],
+      theater: [{ value: "other", label: "劇場／戲劇" }],
+      talk: [{ value: "other", label: "講座／對談" }],
+      other: [{ value: "other", label: "其他展演" }]
+    };
+
+    function renderGenreOptions(selectedCategory) {
+      const list = GENRES_BY_CATEGORY[selectedCategory] || GENRES_BY_CATEGORY.music;
+      genreEl.innerHTML = list
+        .map((g) => `<option value="${g.value}">${g.label}</option>`)
+        .join("");
+    }
 
     function escapeHtml(str) {
       if (str == null) return "";
@@ -161,13 +216,18 @@
           const venueName = ev.venueName || ev.venue?.name || "未指定場館";
           const dateText = ev.date || ev.eventDate || "";
           const timeText = ev.startTime ? String(ev.startTime).slice(0, 5) : "";
+          const catLabel = ev.category ? (CATEGORY_LABELS[ev.category] || ev.category) : "";
+          const genreLabel = ev.genre ? (GENRE_LABELS[ev.genre] || ev.genre) : "";
           return `
             <li>
               <span>
                 <strong>${escapeHtml(ev.title)}</strong><br>
                 <span class="muted">${escapeHtml(venueName)}｜${escapeHtml(dateText)} ${escapeHtml(timeText)}</span>
               </span>
-              ${ev.genre ? `<span class="tag">${escapeHtml(ev.genre)}</span>` : ""}
+              <div style="display:flex; gap:0.3rem; flex-wrap:wrap; justify-content:flex-end;">
+                ${catLabel ? `<span class="tag" style="background:#e0e7ff; color:#3730a3;">${escapeHtml(catLabel)}</span>` : ""}
+                ${genreLabel ? `<span class="tag">${escapeHtml(genreLabel)}</span>` : ""}
+              </div>
             </li>
           `;
         })
@@ -250,6 +310,10 @@
       await loadEventsData();
     }
 
+    categoryEl.addEventListener("change", () => {
+      renderGenreOptions(categoryEl.value);
+    });
+
     document.getElementById("event-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const msg = document.getElementById("ev-msg");
@@ -261,13 +325,16 @@
             venueId: Number(document.getElementById("ev-venue").value),
             eventDate: document.getElementById("ev-date").value,
             startTime: document.getElementById("ev-time").value,
-            genre: document.getElementById("ev-genre").value,
-            ticketUrl: document.getElementById("ev-ticket").value.trim() || null
+            category: categoryEl.value,
+            genre: genreEl.value,
+            ticketUrl: document.getElementById("ev-ticket").value.trim() || null,
+            description: document.getElementById("ev-description").value.trim() || null
           })
         });
         msg.className = "msg ok";
         msg.textContent = "已成功上架演出資訊！";
         e.target.reset();
+        renderGenreOptions(categoryEl.value);
         await loadEventsData();
       } catch (err) {
         msg.className = "msg error";
@@ -299,6 +366,7 @@
       loadPickupList(e.target.value);
     });
 
+    renderGenreOptions(categoryEl.value);
     init();
   </script>
 </body>

@@ -6,11 +6,30 @@
   <title>Gig Radar — 演出雷達</title>
   <link rel="stylesheet" href="style.css">
   <style>
+    .card {
+      cursor: pointer;
+      transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+    }
+    .card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08);
+      border-color: #cbd5e1;
+    }
+    .card .meta-tags {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.35rem;
+      margin-bottom: 0.45rem;
+    }
+    .card .tag.category-tag {
+      background: #e0e7ff;
+      color: #3730a3;
+    }
     .card .source-line {
       font-size: 0.83rem;
       color: var(--muted);
       margin-bottom: 0.9rem;
-      word-break: break-all;
     }
     .card .source-line a.source-link {
       display: inline;
@@ -26,6 +45,186 @@
     .card .source-line a.source-link:hover {
       background: transparent;
       color: #1d4ed8;
+    }
+    .card .card-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-top: auto;
+    }
+    .card .card-actions .detail-btn {
+      background: #f8fafc;
+      color: #334155;
+      border: 1px solid #cbd5e1;
+      padding: 0.45rem 0.85rem;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .card .card-actions .detail-btn:hover {
+      background: #f1f5f9;
+      border-color: #94a3b8;
+    }
+
+    /* 演出詳情浮頁（Modal） */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      z-index: 1000;
+      backdrop-filter: blur(2px);
+    }
+    .modal-backdrop[hidden] {
+      display: none;
+    }
+    .modal-dialog {
+      background: #ffffff;
+      border-radius: 14px;
+      width: 100%;
+      max-width: 640px;
+      max-height: 88vh;
+      overflow-y: auto;
+      padding: 1.5rem 1.75rem;
+      box-shadow: 0 20px 45px rgba(15, 23, 42, 0.25);
+      position: relative;
+    }
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 1rem;
+      margin-bottom: 0.75rem;
+    }
+    .modal-tags {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.4rem;
+    }
+    .modal-tags .tag.category-tag {
+      background: #e0e7ff;
+      color: #3730a3;
+    }
+    .modal-tags .tag.source-tag {
+      background: #f1f5f9;
+      color: #475569;
+    }
+    .modal-close {
+      background: #f1f5f9;
+      color: #475569;
+      border: none;
+      border-radius: 8px;
+      width: 34px;
+      height: 34px;
+      font-size: 1.15rem;
+      line-height: 1;
+      cursor: pointer;
+      flex-shrink: 0;
+      padding: 0;
+    }
+    .modal-close:hover {
+      background: #e2e8f0;
+      color: #0f172a;
+    }
+    .modal-title {
+      font-size: 1.32rem;
+      line-height: 1.4;
+      margin: 0 0 1rem 0;
+      color: #0f172a;
+    }
+    .modal-info-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 0.9rem 1.1rem;
+      margin-bottom: 1.1rem;
+      display: grid;
+      gap: 0.55rem;
+      font-size: 0.93rem;
+    }
+    .modal-info-row {
+      display: flex;
+      gap: 0.6rem;
+      line-height: 1.5;
+    }
+    .modal-info-label {
+      color: #64748b;
+      min-width: 4.8rem;
+      flex-shrink: 0;
+      font-weight: 500;
+    }
+    .modal-section-title {
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: #334155;
+      margin: 0 0 0.45rem 0;
+    }
+    .modal-description {
+      font-size: 0.94rem;
+      line-height: 1.7;
+      color: #1e293b;
+      white-space: pre-line;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 0.95rem 1.1rem;
+      margin-bottom: 1.25rem;
+    }
+    .modal-description.empty {
+      color: #64748b;
+      font-style: italic;
+      background: #f8fafc;
+    }
+    .modal-performer-list {
+      list-style: none;
+      padding: 0;
+      margin: 0 0 1.1rem 0;
+      display: grid;
+      gap: 0.45rem;
+    }
+    .modal-performer-item {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 0.6rem 0.85rem;
+      font-size: 0.9rem;
+    }
+    .modal-footer {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 0.65rem;
+      padding-top: 0.75rem;
+      border-top: 1px solid #e2e8f0;
+    }
+    .modal-footer a {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.55rem 1.1rem;
+      border-radius: 8px;
+      font-size: 0.92rem;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .modal-footer a.btn-secondary {
+      background: #f1f5f9;
+      color: #334155;
+      border: 1px solid #cbd5e1;
+    }
+    .modal-footer a.btn-secondary:hover {
+      background: #e2e8f0;
+    }
+    .modal-footer a.btn-primary {
+      background: #0f172a;
+      color: #ffffff;
+    }
+    .modal-footer a.btn-primary:hover {
+      background: #1e293b;
     }
   </style>
 </head>
@@ -54,15 +253,18 @@
           <option value="中山區">中山區</option>
         </select>
       </label>
-      <label>音樂風格
-        <select id="genre" name="genre">
-          <option value="">全部風格</option>
-          <option value="indie">獨立 Indie</option>
-          <option value="rock">搖滾 Rock</option>
-          <option value="folk">民謠 Folk</option>
-          <option value="jazz">爵士 Jazz</option>
-          <option value="electronic">電子 Electronic</option>
+      <label>表演類型
+        <select id="category" name="category">
+          <option value="">全部類型</option>
+          <option value="music">音樂演出</option>
+          <option value="comedy">喜劇脫口秀</option>
+          <option value="theater">劇場／戲劇</option>
+          <option value="talk">講座／對談</option>
+          <option value="other">其他展演</option>
         </select>
+      </label>
+      <label>演出風格
+        <select id="genre" name="genre"></select>
       </label>
       <button type="submit">查詢演出</button>
       <button type="button" class="secondary" id="reset-btn">重設</button>
@@ -72,17 +274,124 @@
     <ul class="cards" id="list"></ul>
   </main>
 
+  <!-- 演出完整資訊浮頁 -->
+  <div class="modal-backdrop" id="event-modal" hidden role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-dialog" id="modal-dialog">
+      <div class="modal-header">
+        <div class="modal-tags" id="modal-tags"></div>
+        <button type="button" class="modal-close" id="modal-close-btn" aria-label="關閉視窗">✕</button>
+      </div>
+      <h2 class="modal-title" id="modal-title"></h2>
+      <div class="modal-info-box" id="modal-info"></div>
+      <div id="modal-performers-section" hidden>
+        <h3 class="modal-section-title">演出陣容與介紹</h3>
+        <ul class="modal-performer-list" id="modal-performers"></ul>
+      </div>
+      <h3 class="modal-section-title">演出簡介</h3>
+      <div class="modal-description" id="modal-description"></div>
+      <div class="modal-footer" id="modal-footer"></div>
+    </div>
+  </div>
+
   <script src="nav.js"></script>
   <script>
     const statusEl = document.getElementById("status");
     const listEl = document.getElementById("list");
     const formEl = document.getElementById("filter-form");
+    const categoryEl = document.getElementById("category");
+    const genreEl = document.getElementById("genre");
+
+    const modalEl = document.getElementById("event-modal");
+    const modalTagsEl = document.getElementById("modal-tags");
+    const modalTitleEl = document.getElementById("modal-title");
+    const modalInfoEl = document.getElementById("modal-info");
+    const modalPerfSectionEl = document.getElementById("modal-performers-section");
+    const modalPerfListEl = document.getElementById("modal-performers");
+    const modalDescEl = document.getElementById("modal-description");
+    const modalFooterEl = document.getElementById("modal-footer");
+
+    let currentEvents = [];
+    let currentLinkMap = {};
+
+    const CATEGORY_LABELS = {
+      music: "音樂演出",
+      comedy: "喜劇脫口秀",
+      theater: "劇場／戲劇",
+      talk: "講座／對談",
+      other: "其他展演"
+    };
+
+    const GENRE_LABELS = {
+      indie: "獨立 Indie",
+      rock: "搖滾／龐克 Rock",
+      folk: "民謠／創作 Folk",
+      pop: "流行／R&B Pop",
+      jazz: "爵士／藍調 Jazz",
+      electronic: "電子／嘻哈 Electronic",
+      standup: "單口喜劇 Stand-up",
+      manzai: "漫才 Manzai",
+      improv: "即興劇 Improv",
+      other: "綜合／其他"
+    };
+
+    const SOURCE_TYPE_LABELS = {
+      crawler: "場館官網同步",
+      performer: "主辦方自行發布",
+      match: "平台場館媒合"
+    };
+
+    const GENRES_BY_CATEGORY = {
+      music: [
+        { value: "indie", label: "獨立 Indie" },
+        { value: "rock", label: "搖滾／龐克 Rock" },
+        { value: "folk", label: "民謠／創作 Folk" },
+        { value: "pop", label: "流行／R&B Pop" },
+        { value: "jazz", label: "爵士／藍調 Jazz" },
+        { value: "electronic", label: "電子／嘻哈 Electronic" }
+      ],
+      comedy: [
+        { value: "standup", label: "單口喜劇 Stand-up" },
+        { value: "manzai", label: "漫才 Manzai" },
+        { value: "improv", label: "即興劇 Improv" }
+      ],
+      theater: [{ value: "other", label: "劇場／戲劇" }],
+      talk: [{ value: "other", label: "講座／對談" }],
+      other: [{ value: "other", label: "其他展演" }]
+    };
 
     const VENUE_OFFICIAL_URLS = {
       "Legacy Taipei": "https://www.legacy.com.tw/page/programlist/",
       "The Wall Live House": "https://www.artists.tw/gigs/venue/the-wall/",
       "女巫店": "https://www.witchhouse.org/performance"
     };
+
+    function renderGenreOptions(selectedCategory) {
+      const prevValue = genreEl.value;
+      if (selectedCategory && GENRES_BY_CATEGORY[selectedCategory]) {
+        const list = GENRES_BY_CATEGORY[selectedCategory];
+        genreEl.innerHTML =
+          `<option value="">全部風格</option>` +
+          list.map((g) => `<option value="${g.value}">${g.label}</option>`).join("");
+      } else {
+        genreEl.innerHTML = `
+          <option value="">全部風格</option>
+          <optgroup label="音樂演出">
+            ${GENRES_BY_CATEGORY.music.map((g) => `<option value="${g.value}">${g.label}</option>`).join("")}
+          </optgroup>
+          <optgroup label="喜劇脫口秀">
+            ${GENRES_BY_CATEGORY.comedy.map((g) => `<option value="${g.value}">${g.label}</option>`).join("")}
+          </optgroup>
+          <optgroup label="其他">
+            <option value="other">綜合／其他</option>
+          </optgroup>
+        `;
+      }
+      if ([...genreEl.options].some((o) => o.value === prevValue)) {
+        genreEl.value = prevValue;
+      } else {
+        genreEl.value = "";
+      }
+    }
 
     function escapeHtml(str) {
       if (str == null) return "";
@@ -108,9 +417,31 @@
 
     function resolveEventUrls(ev, linkInfo, venueName) {
       const fallbackUrl = VENUE_OFFICIAL_URLS[venueName] || "";
-      const sourceUrl = linkInfo?.sourceUrl || ev.sourceUrl || ev.source_url || ev.crawlSourceUrl || fallbackUrl;
-      const ticketUrl = linkInfo?.ticketUrl || ev.ticketUrl || ev.ticket_url || ev.url || sourceUrl || fallbackUrl;
+      const sourceUrl = linkInfo?.sourceUrl || linkInfo?.source_url || ev.sourceUrl || ev.source_url || fallbackUrl;
+      const ticketUrl = linkInfo?.ticketUrl || linkInfo?.ticket_url || ev.ticketUrl || ev.ticket_url || ev.url || sourceUrl || fallbackUrl;
       return { sourceUrl, ticketUrl };
+    }
+
+    function getSourceSiteLabel(sourceUrl, venueName) {
+      if (!sourceUrl) return `${venueName} 官方活動資訊`;
+      try {
+        const host = new URL(sourceUrl).hostname.replace(/^www\./i, "").toLowerCase();
+        if (host === "artists.tw") return "Artists.tw 活動頁";
+        if (host === "witchhouse.org") return "女巫店官網";
+        if (host === "legacy.com.tw") return "Legacy 官網";
+        if (host === "indievox.com") return "iNDIEVOX";
+        if (host.endsWith("kktix.com") || host.endsWith("kktix.cc")) return "KKTIX";
+        if (host === "accupass.com") return "Accupass 活動通";
+        if (host === "tixcraft.com") return "拓元售票";
+        if (host === "ticketplus.com.tw") return "Ticket Plus";
+        if (host === "opentix.life") return "OPENTIX";
+        if (host === "klook.com") return "Klook";
+        if (host.endsWith("facebook.com")) return "Facebook 活動頁";
+        if (host.endsWith("instagram.com")) return "Instagram";
+        return host;
+      } catch (_) {
+        return "原始活動頁面";
+      }
     }
 
     function getTicketButtonLabel(ticketUrl) {
@@ -129,14 +460,115 @@
       return "立即購票 →";
     }
 
+    function openEventModal(index) {
+      const ev = currentEvents[index];
+      if (!ev) return;
+
+      const venueName = ev.venueName || ev.venue?.name || "未指定場館";
+      const venueDistrict = ev.district || ev.venue?.district || "";
+      const venueAddress = ev.venue?.address || "";
+      const dateText = ev.event_date || ev.eventDate || ev.date || "待定";
+      const timeText = formatTime(ev.start_time || ev.startTime || ev.time);
+      const sourceType = ev.source_type || ev.sourceType || "";
+      const catLabel = ev.category ? (CATEGORY_LABELS[ev.category] || ev.category) : "";
+      const genreLabel = ev.genre ? (GENRE_LABELS[ev.genre] || ev.genre) : "";
+      const sourceTypeLabel = sourceType ? (SOURCE_TYPE_LABELS[sourceType] || sourceType) : "";
+
+      const linkInfo = ev.id != null ? currentLinkMap[String(ev.id)] : null;
+      const { sourceUrl, ticketUrl } = resolveEventUrls(ev, linkInfo, venueName);
+      const sourceLabel = getSourceSiteLabel(sourceUrl, venueName);
+      const ticketBtnLabel = getTicketButtonLabel(ticketUrl);
+
+      modalTagsEl.innerHTML = [
+        ev.promoted ? `<span class="tag" style="background:#fef3c7; color:#92400e;">推廣</span>` : "",
+        catLabel ? `<span class="tag category-tag">${escapeHtml(catLabel)}</span>` : "",
+        genreLabel ? `<span class="tag">${escapeHtml(genreLabel)}</span>` : "",
+        sourceTypeLabel ? `<span class="tag source-tag">${escapeHtml(sourceTypeLabel)}</span>` : ""
+      ].filter(Boolean).join("");
+
+      modalTitleEl.textContent = ev.title || "未命名演出";
+
+      const venueFullText =
+        `${escapeHtml(venueName)}` +
+        (venueDistrict ? `（${escapeHtml(venueDistrict)}）` : "") +
+        (venueAddress ? `<br><span class="muted" style="font-size:0.86rem;">${escapeHtml(venueAddress)}</span>` : "");
+
+      modalInfoEl.innerHTML = `
+        <div class="modal-info-row">
+          <span class="modal-info-label">演出時間</span>
+          <span><strong>${escapeHtml(dateText)}</strong>${timeText ? ` ${escapeHtml(timeText)} 開演` : "（開演時間依官網公告為準）"}</span>
+        </div>
+        <div class="modal-info-row">
+          <span class="modal-info-label">演出場館</span>
+          <span>${venueFullText}</span>
+        </div>
+        <div class="modal-info-row">
+          <span class="modal-info-label">資訊來源</span>
+          <span>${
+            sourceUrl
+              ? `<a href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer" style="color:#2563eb;">${escapeHtml(sourceLabel)} ↗</a>`
+              : escapeHtml(sourceLabel)
+          }</span>
+        </div>
+      `;
+
+      const performers = Array.isArray(ev.performers) ? ev.performers : [];
+      if (performers.length > 0) {
+        modalPerfSectionEl.hidden = false;
+        modalPerfListEl.innerHTML = performers.map((p) => {
+          const name = typeof p === "string" ? p : (p?.name || "");
+          const pGenre = typeof p === "object" && p?.genre ? (GENRE_LABELS[p.genre] || p.genre) : "";
+          const bio = typeof p === "object" ? (p?.bio || "") : "";
+          const socialUrl = typeof p === "object" ? (p?.social_url || p?.socialUrl || "") : "";
+          return `
+            <li class="modal-performer-item">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
+                <strong>${escapeHtml(name)}</strong>
+                ${pGenre ? `<span class="tag" style="font-size:0.76rem;">${escapeHtml(pGenre)}</span>` : ""}
+              </div>
+              ${bio ? `<p class="muted" style="margin:0.35rem 0 0 0; font-size:0.86rem;">${escapeHtml(bio)}</p>` : ""}
+              ${socialUrl ? `<a href="${escapeHtml(socialUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block; margin-top:0.3rem; font-size:0.83rem; color:#2563eb;">表演者專頁 ↗</a>` : ""}
+            </li>
+          `;
+        }).join("");
+      } else {
+        modalPerfSectionEl.hidden = true;
+        modalPerfListEl.innerHTML = "";
+      }
+
+      const desc = (ev.description || "").trim();
+      if (desc) {
+        modalDescEl.className = "modal-description";
+        modalDescEl.textContent = desc;
+      } else {
+        modalDescEl.className = "modal-description empty";
+        modalDescEl.textContent = "目前尚未收錄詳細節目介紹，可點擊下方「查看原始活動頁」前往官網瀏覽完整公告與入場須知。";
+      }
+
+      modalFooterEl.innerHTML = `
+        ${sourceUrl ? `<a class="btn-secondary" href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer">查看原始活動頁（${escapeHtml(sourceLabel)}）↗</a>` : ""}
+        <a class="btn-primary" href="${escapeHtml(ticketUrl || "#")}" target="_blank" rel="noopener noreferrer">${escapeHtml(ticketBtnLabel)}</a>
+      `;
+
+      modalEl.hidden = false;
+      document.body.style.overflow = "hidden";
+    }
+
+    function closeEventModal() {
+      modalEl.hidden = true;
+      document.body.style.overflow = "";
+    }
+
     async function loadEvents() {
       statusEl.textContent = "載入演出資料中…";
       const params = new URLSearchParams();
       const q = document.getElementById("q").value.trim();
       const district = document.getElementById("district").value;
-      const genre = document.getElementById("genre").value;
+      const category = categoryEl.value;
+      const genre = genreEl.value;
       if (q) params.set("q", q);
       if (district) params.set("district", district);
+      if (category) params.set("category", category);
       if (genre) params.set("genre", genre);
 
       try {
@@ -152,39 +584,50 @@
         const events = await res.json();
         const linkMap = linkRes && linkRes.ok ? await linkRes.json().catch(() => ({})) : {};
 
-        if (!Array.isArray(events) || events.length === 0) {
+        currentEvents = Array.isArray(events) ? events : [];
+        currentLinkMap = linkMap || {};
+
+        if (currentEvents.length === 0) {
           statusEl.textContent = "目前沒有符合條件的演出資料（若剛啟動伺服器，背景爬蟲可能仍在抓取三大場館官網，請過幾秒後點「查詢演出」重整）。";
           listEl.innerHTML = "";
           return;
         }
 
-        statusEl.textContent = `共找到 ${events.length} 場近期演出`;
-        listEl.innerHTML = events
-          .map((ev) => {
+        statusEl.textContent = `共找到 ${currentEvents.length} 場近期演出（點擊卡片可查看完整介紹）`;
+        listEl.innerHTML = currentEvents
+          .map((ev, idx) => {
             const venueName = ev.venueName || ev.venue?.name || "未指定場館";
             const venueDistrict = ev.district || ev.venue?.district || "";
-            const dateText = ev.date || ev.eventDate || "";
-            const timeText = formatTime(ev.startTime || ev.time);
+            const dateText = ev.event_date || ev.eventDate || ev.date || "";
+            const timeText = formatTime(ev.start_time || ev.startTime || ev.time);
             const perfText = formatPerformers(ev.performers);
-            const linkInfo = ev.id != null ? linkMap[String(ev.id)] : null;
+            const linkInfo = ev.id != null ? currentLinkMap[String(ev.id)] : null;
             const { sourceUrl, ticketUrl } = resolveEventUrls(ev, linkInfo, venueName);
+            const sourceLabel = getSourceSiteLabel(sourceUrl, venueName);
             const ticketBtnLabel = getTicketButtonLabel(ticketUrl);
 
+            const catLabel = ev.category ? (CATEGORY_LABELS[ev.category] || ev.category) : "";
+            const genreLabel = ev.genre ? (GENRE_LABELS[ev.genre] || ev.genre) : "";
+
             return `
-              <li class="card${ev.promoted ? " promoted" : ""}">
-                <div>
+              <li class="card${ev.promoted ? " promoted" : ""}" data-index="${idx}">
+                <div class="meta-tags">
                   ${dateText ? `<span class="date">${escapeHtml(dateText)}${timeText ? " " + escapeHtml(timeText) : ""}</span>` : ""}
-                  ${ev.genre ? `<span class="tag">${escapeHtml(ev.genre)}</span>` : ""}
+                  ${catLabel ? `<span class="tag category-tag">${escapeHtml(catLabel)}</span>` : ""}
+                  ${genreLabel ? `<span class="tag">${escapeHtml(genreLabel)}</span>` : ""}
                 </div>
                 <h3>${escapeHtml(ev.title)}</h3>
                 <p><strong>${escapeHtml(venueName)}</strong>${venueDistrict ? `（${escapeHtml(venueDistrict)}）` : ""}</p>
                 ${perfText ? `<p class="muted">演出陣容：${escapeHtml(perfText)}</p>` : ""}
                 <p class="source-line">來源：${
                   sourceUrl
-                    ? `<a class="source-link" href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(sourceUrl)}</a>`
-                    : `${escapeHtml(venueName)} 官方活動資訊`
+                    ? `<a class="source-link" href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(sourceLabel)} ↗</a>`
+                    : escapeHtml(sourceLabel)
                 }</p>
-                <a href="${escapeHtml(ticketUrl || "#")}" target="_blank" rel="noopener noreferrer">${escapeHtml(ticketBtnLabel)}</a>
+                <div class="card-actions">
+                  <button type="button" class="detail-btn" data-detail-index="${idx}">查看詳情</button>
+                  <a href="${escapeHtml(ticketUrl || "#")}" target="_blank" rel="noopener noreferrer">${escapeHtml(ticketBtnLabel)}</a>
+                </div>
               </li>
             `;
           })
@@ -195,6 +638,26 @@
       }
     }
 
+    listEl.addEventListener("click", (e) => {
+      if (e.target.closest("a")) return;
+      const card = e.target.closest(".card[data-index]");
+      if (card) {
+        openEventModal(Number(card.dataset.index));
+      }
+    });
+
+    document.getElementById("modal-close-btn").addEventListener("click", closeEventModal);
+    modalEl.addEventListener("click", (e) => {
+      if (e.target === modalEl) closeEventModal();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !modalEl.hidden) closeEventModal();
+    });
+
+    categoryEl.addEventListener("change", () => {
+      renderGenreOptions(categoryEl.value);
+    });
+
     formEl.addEventListener("submit", (e) => {
       e.preventDefault();
       loadEvents();
@@ -202,9 +665,11 @@
 
     document.getElementById("reset-btn").addEventListener("click", () => {
       formEl.reset();
+      renderGenreOptions("");
       loadEvents();
     });
 
+    renderGenreOptions("");
     loadEvents();
   </script>
 </body>

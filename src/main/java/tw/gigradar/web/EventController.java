@@ -53,6 +53,7 @@ public class EventController {
             @NotNull(message = "請選擇演出場館") @JsonAlias({"venue_id", "venueId"}) Integer venueId,
             @NotNull(message = "請選擇演出日期") @JsonAlias({"event_date", "eventDate"}) LocalDate eventDate,
             @NotNull(message = "請輸入開演時間") @JsonAlias({"start_time", "startTime"}) LocalTime startTime,
+            String category,
             String genre,
             String description,
             @JsonAlias({"ticket_url", "ticketUrl"}) String ticketUrl) {}
@@ -66,12 +67,14 @@ public class EventController {
             @Parameter(description = "地區，例：大安區") @RequestParam(required = false) String district,
             @RequestParam(name = "venue_id", required = false) Integer venueId,
             @Parameter(description = "表演者名稱或別名（部分符合）") @RequestParam(required = false) String performer,
+            @Parameter(description = "表演類型：music / comedy / theater / talk / other")
+            @RequestParam(required = false) String category,
             @RequestParam(required = false) String genre,
             @Parameter(description = "關鍵字（演出名稱）") @RequestParam(required = false) String q,
             @RequestParam(name = "source_type", required = false) EventSource sourceType,
             @RequestParam(defaultValue = "50") @Min(1) @Max(200) int limit) {
         var spec = EventSpecs.searchEvents(dateFrom != null ? dateFrom : LocalDate.now(), dateTo, district, venueId,
-                performer, genre, q, sourceType);
+                performer, category, genre, q, sourceType);
         var page = PageRequest.of(0, limit, Sort.by("eventDate", "startTime"));
         var promoted = billing.promotedToday();
         return events.findAll(spec, page).stream()
@@ -113,6 +116,9 @@ public class EventController {
                 req.startTime(),
                 EventSource.performer
         );
+        if (req.category() != null && !req.category().isBlank()) {
+            event.setCategory(req.category().trim());
+        }
         if (req.genre() != null && !req.genre().isBlank()) {
             event.setGenre(req.genre().trim());
         }

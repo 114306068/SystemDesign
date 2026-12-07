@@ -18,6 +18,7 @@ import tw.gigradar.model.enums.EventSource;
         uniqueConstraints = @UniqueConstraint(name = "uq_event_dedup", columnNames = {"venue_id", "event_date", "start_time"}),
         indexes = {
                 @Index(name = "ix_events_event_date", columnList = "event_date"),
+                @Index(name = "ix_events_category", columnList = "category"),
                 @Index(name = "ix_events_genre", columnList = "genre")
         })
 public class Event {
@@ -38,6 +39,11 @@ public class Event {
 
     private LocalTime startTime;
 
+    /** 表演類型：music / comedy / theater / talk / other */
+    @Column(length = 50)
+    private String category;
+
+    /** 演出風格：indie / rock / folk / pop / jazz / electronic / standup / manzai / improv 等 */
     @Column(length = 50)
     private String genre;
 
@@ -95,6 +101,8 @@ public class Event {
     public void setEventDate(LocalDate eventDate) { this.eventDate = eventDate; }
     public LocalTime getStartTime() { return startTime; }
     public void setStartTime(LocalTime startTime) { this.startTime = startTime; }
+    public String getCategory() { return category; }
+    public void setCategory(String category) { this.category = category; }
     public String getGenre() { return genre; }
     public void setGenre(String genre) { this.genre = genre; }
     public String getDescription() { return description; }

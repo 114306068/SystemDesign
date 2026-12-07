@@ -17,9 +17,23 @@ public record RawEvent(
         List<String> performers,
         String genre,
         String ticketUrl,
-        String sourceUrl) {
+        String sourceUrl,
+        String description) {
 
     public RawEvent {
         performers = performers == null ? List.of() : List.copyOf(performers);
+    }
+
+    /** 相容既有爬蟲與測試的 8 參數建構子（description 預設為 null）。 */
+    public RawEvent(
+            String title,
+            String venueName,
+            String dateText,
+            String timeText,
+            List<String> performers,
+            String genre,
+            String ticketUrl,
+            String sourceUrl) {
+        this(title, venueName, dateText, timeText, performers, genre, ticketUrl, sourceUrl, null);
     }
 }

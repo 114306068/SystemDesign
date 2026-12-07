@@ -20,7 +20,6 @@ import tw.gigradar.model.enums.SlotStatus;
 
 /**
  * 動態查詢條件（JPA Criteria）：使用者有填的欄位才加進 WHERE。
- * 等同於手寫 SQL：WHERE event_date >= ? [AND district = ?] [AND genre = ?] ...
  */
 final class EventSpecs {
 
@@ -37,6 +36,12 @@ final class EventSpecs {
 
     static Specification<Event> searchEvents(LocalDate from, LocalDate to, String district, Integer venueId,
                                              String performer, String genre, String q, EventSource sourceType) {
+        return searchEvents(from, to, district, venueId, performer, null, genre, q, sourceType);
+    }
+
+    static Specification<Event> searchEvents(LocalDate from, LocalDate to, String district, Integer venueId,
+                                             String performer, String category, String genre, String q,
+                                             EventSource sourceType) {
         return (root, query, cb) -> {
             Join<Event, Venue> venue = root.join("venue");
             List<Predicate> where = new ArrayList<>();
@@ -45,10 +50,21 @@ final class EventSpecs {
             if (sourceType != null) where.add(cb.equal(root.get("sourceType"), sourceType));
             if (has(district)) where.add(cb.equal(venue.get("district"), district));
             if (venueId != null) where.add(cb.equal(venue.get("id"), venueId));
+            if (has(category)) {
+                if ("music".equalsIgnoreCase(category)) {
+                    // 相容舊資料：尚未補填 category 但屬於音樂風格的場次一併納入
+                    where.add(cb.or(
+                            cb.equal(root.get("category"), "music"),
+                            cb.and(cb.isNull(root.get("category")),
+                                    root.get("genre").in("indie", "rock", "folk", "pop", "jazz", "electronic"))
+                    ));
+                } else {
+                    where.add(cb.equal(root.get("category"), category));
+                }
+            }
             if (has(genre)) where.add(cb.equal(root.get("genre"), genre));
             if (has(q)) where.add(cb.like(root.get("title"), contains(q), '\\'));
             if (has(performer)) {
-                // 表演者名稱或別名任一符合（部分符合即可）
                 Subquery<Integer> matched = query.subquery(Integer.class);
                 Root<Performer> p = matched.from(Performer.class);
                 Join<Performer, PerformerAlias> alias = p.join("aliases", JoinType.LEFT);
@@ -57,7 +73,7 @@ final class EventSpecs {
                         cb.like(p.get("name"), pattern, '\\'),
                         cb.like(alias.get("alias"), pattern, '\\')));
                 where.add(root.join("performers").get("id").in(matched));
-                query.distinct(true); // 共演場若兩團都符合，避免同一場出現兩次
+                query.distinct(true);
             }
             return cb.and(where.toArray(Predicate[]::new));
         };
