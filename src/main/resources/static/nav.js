@@ -1,111 +1,333 @@
 /**
- * Gig Radar 全站角色動態導覽列與權限分流控制器
- * 1. 根據 /api/auth/me 動態切換導覽列選單（一般觀眾 / 表演者・主辦方 / 場地方 / 管理者）
- * 2. 在頁面頂部顯示目前登入身分徽章與「切換角色 / 登出」快捷鍵，讓角色差異一目了然
+ * Gig Radar 角色動態橫欄與頁面分流控制器（對齊 GET /api/me 與 Spring Security CSRF）
+ * - 未登入：登入 / 註冊
+ * - 觀眾：演出資訊、周邊預購、我的帳號
+ * - 主辦方：演出資訊發布、場地租借、周邊預購後台
+ * - 場地方：場地租借後台
  */
-(async function initRoleBasedNav() {
-  const nav = document.querySelector("header nav");
-  if (!nav) return;
 
+// 自動將各頁面舊的 /api/auth/me 請求轉向後端真實端點 /api/me
+(function patchAuthMeEndpoint() {
+  const origFetch = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    if (typeof input === "string" && input.startsWith("/api/auth/me")) {
+      input = input.replace("/api/auth/me", "/api/me");
+    }
+    return origFetch(input, init);
+  };
+})();
+
+(async function initRoleBasedNav() {
   const currentFile = (location.pathname.split("/").pop() || "index.html").toLowerCase();
 
-  let me = null;
-  try {
-    const res = await fetch("/api/auth/me?t=" + Date.now(), {
-      credentials: "same-origin",
-      cache: "no-store"
-    });
-    if (res.ok) {
-      me = await res.json();
+  let header = document.querySelector("header");
+  if (!header) {
+    header = document.createElement("header");
+    header.innerHTML = `<h1>Gig Radar <span>演出雷達</span></h1><nav></nav>`;
+    document.body.prepend(header);
+  }
+  let nav = header.querySelector("nav");
+  if (!nav) {
+    nav = document.createElement("nav");
+    header.appendChild(nav);
+  }
+
+  if (!document.getElementById("gr-nav-style")) {
+    const style = document.createElement("style");
+    style.id = "gr-nav-style";
+    style.textContent = `
+      header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+        padding: 0.9rem 1.5rem;
+        background: #111827;
+        color: #ffffff;
+      }
+      header h1 {
+        margin: 0;
+        font-size: 1.2rem;
+        color: #ffffff;
+      }
+      header h1 span {
+        font-size: 0.85rem;
+        font-weight: 400;
+        color: #9ca3af;
+        margin-left: 0.4rem;
+      }
+      header nav {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+      }
+      header nav a {
+        color: #d1d5db;
+        text-decoration: none;
+        padding: 0.4rem 0.85rem;
+        border-radius: 6px;
+        font-size: 0.92rem;
+        font-weight: 500;
+        transition: background 0.15s, color 0.15s;
+      }
+      header nav a:hover {
+        background: rgba(255, 255, 255, 0.12);
+        color: #ffffff;
+      }
+      header nav a.active {
+        background: #ffffff;
+        color: #111827;
+        font-weight: 700;
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function getCsrfToken() {
+    const m = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+    return m ? decodeURIComponent(m[1]) : "";
+  }
+
+  async function ensureCsrfCookie() {
+    let token = getCsrfToken();
+    if (!token) {
+      await fetch("/api/health?t=" + Date.now(), {
+        credentials: "same-origin",
+        cache: "no-store"
+      }).catch(() => {});
+      token = getCsrfToken();
     }
-  } catch (_) {}
+    return token;
+  }
 
-  const role = me?.role || "guest";
+  async function postJsonWithCsrf(url, payload) {
+    const token = await ensureCsrfCookie();
+    const doFetch = (csrfVal) =>
+      fetch(url, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          ...(csrfVal ? { "X-XSRF-TOKEN": csrfVal } : {})
+        },
+        ...(payload !== undefined ? { body: JSON.stringify(payload) } : {})
+      });
 
-  const ROLE_LABELS = {
-    guest: "未登入訪客",
-    audience: "🎧 一般觀眾",
-    performer: "🎸 表演者 / 主辦方",
-    venue: "🏛️ 場地方（Live House）",
-    admin: "🛡️ 平台管理者"
+    let res = await doFetch(token);
+    if (res.status === 403) {
+      const freshToken = getCsrfToken();
+      if (freshToken && freshToken !== token) {
+        res = await doFetch(freshToken);
+      }
+    }
+    return res;
+  }
+
+  function normalizeRole(raw) {
+    if (!raw) return "";
+    const cleaned = String(raw).replace(/^ROLE_/i, "").trim().toLowerCase();
+    return ["audience", "performer", "venue", "admin"].includes(cleaned) ? cleaned : "";
+  }
+
+  // 呼叫後端真實個人資料端點 GET /api/me
+  async function fetchCurrentUser() {
+    try {
+      const res = await fetch("/api/me?t=" + Date.now(), {
+        credentials: "same-origin",
+        cache: "no-store"
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data && (data.email || data.id || data.role)) {
+        return data;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  const me = await fetchCurrentUser();
+  const role = me ? normalizeRole(me.role) || "audience" : "guest";
+
+  const ROLE_HOME = {
+    guest: "login.html",
+    audience: "index.html",
+    performer: "performer.html?tab=events",
+    venue: "venue.html",
+    admin: "admin.html"
   };
 
-  // 角色專屬選單定義
+  const ALLOWED_PAGES = {
+    guest: ["login.html"],
+    audience: ["index.html", "merch.html", "account.html"],
+    performer: ["performer.html", "slots.html"],
+    venue: ["venue.html"],
+    admin: ["admin.html", "performer.html", "slots.html", "venue.html", "index.html", "merch.html", "account.html"]
+  };
+
+  // 頁面分流：未登入統一進入 login.html；已登入若停留在非該角色頁面則自動導向專屬首頁
+  const allowed = ALLOWED_PAGES[role] || ALLOWED_PAGES.guest;
+  if (!allowed.includes(currentFile)) {
+    location.replace(ROLE_HOME[role] || "login.html");
+    return;
+  }
+
+  // 各角色專屬上方橫欄選單
   const menus = {
     guest: [
-      { href: "index.html", label: "演出查詢" },
-      { href: "merch.html", label: "周邊預購" },
       { href: "login.html", label: "登入 / 註冊" }
     ],
     audience: [
-      { href: "index.html", label: "演出查詢" },
+      { href: "index.html", label: "演出資訊" },
       { href: "merch.html", label: "周邊預購" },
       { href: "account.html", label: "我的帳號" }
     ],
     performer: [
-      { href: "index.html", label: "演出查詢" },
-      { href: "slots.html", label: "場地空檔（找場地）" },
-      { href: "merch.html", label: "周邊預購" },
-      { href: "performer.html", label: "表演者後台" },
-      { href: "account.html", label: "我的帳號" }
+      { href: "performer.html?tab=events", label: "演出資訊發布" },
+      { href: "slots.html", label: "場地租借" },
+      { href: "performer.html?tab=merch", label: "周邊預購後台" }
     ],
     venue: [
-      { href: "index.html", label: "演出查詢" },
-      { href: "venue.html", label: "場地管理後台" },
-      { href: "account.html", label: "我的帳號" }
+      { href: "venue.html", label: "場地租借後台" }
     ],
     admin: [
-      { href: "index.html", label: "演出查詢" },
-      { href: "slots.html", label: "場地空檔" },
-      { href: "merch.html", label: "周邊預購" },
-      { href: "admin.html", label: "管理者後台" },
-      { href: "account.html", label: "我的帳號" }
+      { href: "admin.html", label: "平台管理後台" }
     ]
   };
 
   const items = menus[role] || menus.guest;
+  const currentTab = new URLSearchParams(location.search).get("tab") || (location.hash === "#merch" ? "merch" : "events");
 
   nav.innerHTML = items
     .map((item) => {
-      const isActive = currentFile === item.href.toLowerCase();
+      let isActive = false;
+      if (role === "performer" && currentFile === "performer.html") {
+        isActive = currentTab === "merch"
+          ? item.href.includes("tab=merch")
+          : item.href.includes("tab=events");
+      } else {
+        isActive = currentFile === item.href.split("?")[0].split("#")[0].toLowerCase();
+      }
       return `<a href="${item.href}"${isActive ? ' class="active"' : ""}>${item.label}</a>`;
     })
     .join("");
 
-  // 在 main 最上方顯示目前登入角色狀態列（非登入頁時顯示），方便隨時確認目前身分與切換角色
-  const main = document.querySelector("main");
-  if (main && currentFile !== "login.html") {
-    const bar = document.createElement("div");
-    bar.style.cssText =
-      "display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; " +
-      "background:#ffffff; border:1px solid #e5e7eb; border-radius:8px; padding:0.55rem 1rem; margin-bottom:1.15rem; font-size:0.86rem;";
-    if (me) {
-      bar.innerHTML = `
-        <span>目前身分：<strong>${ROLE_LABELS[role] || role}</strong>（${me.name || me.email}）</span>
-        <span style="display:flex; gap:0.6rem; align-items:center;">
-          <a href="login.html" style="color:#111827; font-weight:600; text-decoration:underline;">切換其他角色登入</a>
-        </span>
-      `;
+  // 主辦方在 performer.html 依上方橫欄分頁切換顯示區塊（演出資訊發布 vs 周邊預購後台）
+  if (role === "performer" && currentFile === "performer.html") {
+    const applyPerformerTabView = () => {
+      const panels = Array.from(document.querySelectorAll("main .panel, main section"));
+      if (panels.length < 2) return;
+
+      panels.forEach((panel) => {
+        const headingText = (panel.querySelector("h2, h3")?.textContent || "").trim();
+        const isMerchSection = /周邊|商品|訂單/.test(headingText);
+        if (currentTab === "merch") {
+          panel.style.display = isMerchSection ? "" : "none";
+        } else {
+          panel.style.display = isMerchSection ? "none" : "";
+        }
+      });
+    };
+
+    if (document.readyState === "loading") {
+      window.addEventListener("DOMContentLoaded", applyPerformerTabView);
     } else {
-      bar.innerHTML = `
-        <span style="color:#6b7280;">目前為<strong>未登入訪客</strong>（僅可瀏覽演出與周邊）</span>
-        <a href="login.html" style="color:#111827; font-weight:600; text-decoration:underline;">登入體驗觀眾 / 表演者 / 場地方視角 →</a>
-      `;
+      applyPerformerTabView();
     }
-    main.prepend(bar);
   }
 
-  // 權限保護提示：一般觀眾或場地方直接輸入網址進入「場地空檔」時顯示分流引導
-  if (currentFile === "slots.html" && (role === "guest" || role === "audience" || role === "venue")) {
-    if (main) {
-      const tip = document.createElement("div");
-      tip.className = "panel";
-      tip.style.marginBottom = "1.25rem";
-      tip.innerHTML =
-        role === "venue"
-          ? `<strong>分流提示：</strong>你目前以「場地方」身分登入，管理自家場館空檔與審核租借申請請前往 <a href="venue.html">場地管理後台</a>。`
-          : `<strong>分流提示：</strong>「場地空檔租借」為表演者／主辦方專屬功能。若你要申請場地舉辦演出，請先 <a href="login.html">切換為表演者帳號</a>。`;
-      main.prepend(tip);
+  const ROLE_LABELS = {
+    guest: "未登入",
+    audience: "🎧 觀眾",
+    performer: "🎸 主辦方",
+    venue: "🏛️ 場地方",
+    admin: "🛡️ 管理者"
+  };
+
+  const QUICK_ROLES = [
+    { role: "audience", email: "audience@demo.tw", displayName: "示範觀眾", label: "🎧 觀眾", home: "index.html" },
+    { role: "performer", email: "band@demo.tw", displayName: "示範主辦方", label: "🎸 主辦方", home: "performer.html?tab=events" },
+    { role: "venue", email: "venue@demo.tw", displayName: "The Wall 場地方", label: "🏛️ 場地方", home: "venue.html" }
+  ];
+
+  async function quickSwitchAccount(target) {
+    try {
+      // 先嘗試直接登入該角色帳號（AuthController.signIn 會自動覆蓋 Session 並輪替 ID）
+      let res = await postJsonWithCsrf("/api/auth/login", {
+        email: target.email,
+        password: "demo1234"
+      });
+
+      // 若資料庫尚無此示範帳號，呼叫 /api/auth/register（後端註冊成功即自動登入）
+      if (!res.ok) {
+        res = await postJsonWithCsrf("/api/auth/register", {
+          email: target.email,
+          password: "demo1234",
+          displayName: target.displayName,
+          role: target.role
+        });
+      }
+
+      if (res.ok) {
+        location.href = target.home;
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        alert("切換角色失敗：" + (errData.detail || errData.message || `HTTP ${res.status}`));
+        location.href = "login.html";
+      }
+    } catch (err) {
+      alert("切換角色連線錯誤：" + err.message);
+      location.href = "login.html";
+    }
+  }
+
+  // 已登入時在頂部顯示目前角色與一鍵切換列
+  const main = document.querySelector("main") || document.body;
+  if (role !== "guest") {
+    const bar = document.createElement("div");
+    bar.style.cssText =
+      "display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.6rem; " +
+      "background:#ffffff; border:1px solid #e5e7eb; border-radius:8px; padding:0.6rem 1rem; margin:0.9rem auto 1.15rem; max-width:1100px; font-size:0.86rem;";
+
+    const displayName = me?.displayName || me?.name || me?.email || "";
+    const switchButtonsHtml = QUICK_ROLES.map((r) => {
+      const isCurrent = role === r.role;
+      return `<button type="button" class="nav-role-switch-btn" data-role="${r.role}" style="padding:0.28rem 0.65rem; border-radius:6px; border:1px solid ${
+        isCurrent ? "#111827" : "#d1d5db"
+      }; background:${isCurrent ? "#111827" : "#f9fafb"}; color:${
+        isCurrent ? "#ffffff" : "#111827"
+      }; font-size:0.8rem; cursor:pointer; font-weight:${isCurrent ? "600" : "500"};">${r.label}</button>`;
+    }).join("");
+
+    bar.innerHTML = `
+      <span>目前角色：<strong>${ROLE_LABELS[role] || role}</strong>${displayName ? `（${displayName}）` : ""}</span>
+      <span style="display:flex; flex-wrap:wrap; gap:0.4rem; align-items:center;">
+        <span style="color:#6b7280; font-size:0.8rem;">切換角色：</span>
+        ${switchButtonsHtml}
+        <button type="button" id="nav-logout-btn" style="padding:0.28rem 0.65rem; border-radius:6px; border:1px solid #fca5a5; background:#fef2f2; color:#b91c1c; font-size:0.8rem; cursor:pointer;">登出</button>
+      </span>
+    `;
+    main.prepend(bar);
+
+    bar.querySelectorAll(".nav-role-switch-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = QUICK_ROLES.find((r) => r.role === btn.dataset.role);
+        if (target) {
+          btn.disabled = true;
+          btn.textContent = "切換中…";
+          quickSwitchAccount(target);
+        }
+      });
+    });
+
+    const logoutBtn = document.getElementById("nav-logout-btn");
+    if (logoutBtn) {
+      logoutBtn.addEventListener("click", async () => {
+        logoutBtn.disabled = true;
+        await postJsonWithCsrf("/api/auth/logout").catch(() => {});
+        location.href = "login.html";
+      });
     }
   }
 })();

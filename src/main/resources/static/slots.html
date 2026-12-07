@@ -3,75 +3,309 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>場地空檔｜Gig Radar</title>
+  <title>場地租借｜Gig Radar</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
     <h1>Gig Radar <span>演出雷達</span></h1>
     <nav>
-      <a href="index.html">演出查詢</a>
-      <a href="slots.html" class="active">場地空檔</a>
-      <a href="merch.html">周邊預購</a>
-      <a href="account.html">我的帳號</a>
+      <a href="performer.html?tab=events">演出資訊發布</a>
+      <a href="slots.html" class="active">場地租借</a>
+      <a href="performer.html?tab=merch">周邊預購後台</a>
     </nav>
   </header>
 
-
   <main>
+    <!-- 上半部：搜尋與申請可租借場地空檔 -->
     <form id="search">
-      <label>地區 <select name="district"><option value="">全部</option></select></label>
-      <label><input type="checkbox" name="co_performance_only" value="true"> 只看共演招募</label>
-      <button type="submit">查詢</button>
+      <label>地區
+        <select name="district">
+          <option value="">全部地區</option>
+        </select>
+      </label>
+      <label>
+        <input type="checkbox" name="co_performance_only" value="true"> 只看共演招募
+      </label>
+      <button type="submit">查詢空檔</button>
+      <button type="button" class="secondary" id="reset-btn">重設</button>
     </form>
-    <p id="status"></p>
+
+    <p id="status" class="muted">載入可租借場地空檔中…</p>
     <ul id="results" class="cards"></ul>
+
+    <!-- 下半部：我的場地租借申請紀錄與審核進度 -->
+    <div class="panel" id="my-apps-panel" style="margin-top: 2rem;">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem;">
+        <h2 style="margin: 0;">我的場地租借申請</h2>
+        <button type="button" class="secondary" id="refresh-apps-btn">重新整理進度</button>
+      </div>
+      <ul class="list" id="my-apps"></ul>
+    </div>
   </main>
 
   <script src="nav.js"></script>
   <script>
-    const form = document.getElementById('search');
-    fillSelect(form.district, '/api/districts');
+    const form = document.getElementById("search");
+    const statusEl = document.getElementById("status");
+    const resultsEl = document.getElementById("results");
+    const myAppsEl = document.getElementById("my-apps");
 
-    async function run() {
-      const params = new URLSearchParams(new FormData(form));
-      for (const [k, v] of [...params]) if (!v) params.delete(k);
-      const slots = await api('/api/slots?' + params);
-      document.getElementById('status').textContent = `共 ${slots.length} 個可申請空檔`;
-      document.getElementById('results').innerHTML = slots.map(s => `
-        <li class="card">
-          <div class="date">${fmtDate(s.slot_date)} ${s.start_time.slice(0, 5)}–${s.end_time.slice(0, 5)}</div>
-          <h3>${esc(s.venue.name)}</h3>
-          <p>場租 ${s.last_minute_rent
-            ? `<s>NT$${money(s.rent)}</s> <strong class="deal">即期 NT$${money(s.last_minute_rent)}</strong>`
-            : `NT$${money(s.rent)}`}</p>
-          <p class="muted">${esc(s.venue.district)}｜容納 ${s.venue.capacity ?? '—'} 人
-            ${s.allow_co_performance ? `｜<span class="tag">共演 ${s.max_performers} 組</span>` : ''}</p>
-          ${s.apply_deadline ? `<p class="muted">申請截止 ${s.apply_deadline.replace('T', ' ').slice(0, 16)}</p>` : ''}
-          ${applyButton(s)}
-        </li>`).join('');
+    let me = null;
+    let myRole = "guest";
+
+    function esc(str) {
+      if (str == null) return "";
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
     }
 
-    // 3.3 申請：只有表演者能按；沒登入就引導去登入
-    let me = null;
+    function fmtDate(d) {
+      if (!d) return "";
+      return String(d).slice(0, 10);
+    }
+
+    function money(n) {
+      if (n == null || isNaN(Number(n))) return "0";
+      return Number(n).toLocaleString("zh-TW");
+    }
+
+    function normalizeRole(raw) {
+      return String(raw || "").replace(/^ROLE_/i, "").trim().toLowerCase();
+    }
+
+    function getCsrfToken() {
+      const m = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+      return m ? decodeURIComponent(m[1]) : "";
+    }
+
+    async function api(url, opts = {}) {
+      const method = (opts.method || "GET").toUpperCase();
+      let token = getCsrfToken();
+      if (!token && method !== "GET" && method !== "HEAD") {
+        await fetch("/api/health?t=" + Date.now(), {
+          credentials: "same-origin",
+          cache: "no-store"
+        }).catch(() => {});
+        token = getCsrfToken();
+      }
+
+      const bodyPayload =
+        opts.body !== undefined && typeof opts.body !== "string"
+          ? JSON.stringify(opts.body)
+          : opts.body;
+
+      const doFetch = (csrfVal) =>
+        fetch(url, {
+          credentials: "same-origin",
+          cache: "no-store",
+          ...opts,
+          headers: {
+            "Content-Type": "application/json",
+            ...(csrfVal && method !== "GET" && method !== "HEAD" ? { "X-XSRF-TOKEN": csrfVal } : {}),
+            ...(opts.headers || {})
+          },
+          ...(bodyPayload !== undefined ? { body: bodyPayload } : {})
+        });
+
+      let res = await doFetch(token);
+      if (res.status === 403 && method !== "GET" && method !== "HEAD") {
+        const freshToken = getCsrfToken();
+        if (freshToken && freshToken !== token) {
+          res = await doFetch(freshToken);
+        }
+      }
+
+      if (res.status === 204) return null;
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || data.message || data.error || `HTTP ${res.status}`);
+      }
+      return data;
+    }
+
+    async function fillSelect(selectEl, url) {
+      try {
+        const items = await api(url);
+        if (!Array.isArray(items)) return;
+        for (const item of items) {
+          const val = typeof item === "string" ? item : item.name || item.value || "";
+          if (!val) continue;
+          const opt = document.createElement("option");
+          opt.value = val;
+          opt.textContent = val;
+          selectEl.appendChild(opt);
+        }
+      } catch (_) {}
+    }
+
     function applyButton(s) {
-      if (!me) return '<a href="login.html">登入表演者帳號後可申請</a>';
-      if (me.role !== 'performer') return '<button disabled title="只有表演者帳號可以申請">申請此空檔</button>';
-      return `<button onclick="applySlot(${s.id})">申請此空檔</button>`;
+      if (!me) return '<a href="login.html">登入主辦方帳號後可申請</a>';
+      if (myRole !== "performer" && myRole !== "admin") {
+        return '<button type="button" disabled title="只有主辦方 / 表演者帳號可以申請">申請此空檔</button>';
+      }
+      return `<button type="button" onclick="applySlot(${s.id})">申請此空檔</button>`;
+    }
+
+    async function run() {
+      statusEl.textContent = "載入可租借場地空檔中…";
+      const params = new URLSearchParams(new FormData(form));
+      for (const [k, v] of [...params]) {
+        if (!v) params.delete(k);
+      }
+
+      try {
+        const query = params.toString();
+        const slots = await api("/api/slots" + (query ? "?" + query : ""));
+        if (!Array.isArray(slots) || slots.length === 0) {
+          statusEl.textContent = "目前沒有可申請的場地空檔（場地方尚未釋出時段，可切換至「場地方」角色發布空檔）。";
+          resultsEl.innerHTML = "";
+          return;
+        }
+
+        statusEl.textContent = `共 ${slots.length} 個可申請空檔`;
+        resultsEl.innerHTML = slots
+          .map((s) => {
+            const slotDate = fmtDate(s.slot_date || s.slotDate);
+            const startTime = String(s.start_time || s.startTime || "").slice(0, 5);
+            const endTime = String(s.end_time || s.endTime || "").slice(0, 5);
+            const venueName = s.venue?.name || s.venueName || "未指定場館";
+            const district = s.venue?.district || s.district || "";
+            const capacity = s.venue?.capacity ?? s.capacity ?? "—";
+            const rent = s.rent;
+            const lastMinuteRent = s.last_minute_rent ?? s.lastMinuteRent;
+            const allowCo = s.allow_co_performance ?? s.allowCoPerformance;
+            const maxPerf = s.max_performers ?? s.maxPerformers ?? 2;
+            const deadline = s.apply_deadline || s.applyDeadline;
+
+            return `
+              <li class="card">
+                <div class="date">${esc(slotDate)} ${esc(startTime)}–${esc(endTime)}</div>
+                <h3>${esc(venueName)}</h3>
+                <p>場租 ${
+                  lastMinuteRent
+                    ? `<s>NT$${money(rent)}</s> <strong class="deal">即期 NT$${money(lastMinuteRent)}</strong>`
+                    : `NT$${money(rent)}`
+                }</p>
+                <p class="muted">${esc(district)}｜容納 ${esc(capacity)} 人${
+                  allowCo ? `｜<span class="tag">共演 ${esc(maxPerf)} 組</span>` : ""
+                }</p>
+                ${
+                  deadline
+                    ? `<p class="muted">申請截止 ${esc(String(deadline).replace("T", " ").slice(0, 16))}</p>`
+                    : ""
+                }
+                ${applyButton(s)}
+              </li>
+            `;
+          })
+          .join("");
+      } catch (err) {
+        statusEl.textContent = "載入場地空檔失敗：" + err.message;
+        resultsEl.innerHTML = "";
+      }
+    }
+
+    async function loadMyApplications() {
+      if (!me) {
+        myAppsEl.innerHTML = '<li class="empty">請先 <a href="login.html">登入主辦方帳號</a> 以查看申請進度。</li>';
+        return;
+      }
+
+      const candidateEndpoints = [
+        "/api/me/slot-requests",
+        "/api/me/requests",
+        "/api/slot-requests/mine",
+        "/api/venue-applications/mine"
+      ];
+
+      let apps = null;
+      for (const ep of candidateEndpoints) {
+        try {
+          const res = await fetch(ep + "?t=" + Date.now(), {
+            credentials: "same-origin",
+            cache: "no-store"
+          });
+          if (res.ok) {
+            apps = await res.json();
+            break;
+          }
+        } catch (_) {}
+      }
+
+      if (!Array.isArray(apps) || apps.length === 0) {
+        myAppsEl.innerHTML = '<li class="empty">尚未提出任何場地租借申請，可從上方選擇合適時段點擊「申請此空檔」。</li>';
+        return;
+      }
+
+      myAppsEl.innerHTML = apps
+        .map((a) => {
+          const venueName = a.venueName || a.venue_name || a.slot?.venue?.name || "場館";
+          const slotDate = fmtDate(a.slotDate || a.slot_date || a.slot?.slot_date || a.slot?.slotDate);
+          const startTime = String(a.startTime || a.start_time || a.slot?.start_time || a.slot?.startTime || "").slice(0, 5);
+          const note = a.message || a.note || "場地租借申請";
+          const st = String(a.status || "pending").toLowerCase();
+          const badgeClass = st === "accepted" || st === "approved" ? "accepted" : st === "rejected" ? "rejected" : "pending";
+          const badgeLabel =
+            st === "accepted" || st === "approved" ? "已核准" : st === "rejected" ? "已婉拒" : "審核中";
+
+          return `
+            <li>
+              <span>
+                <strong>${esc(venueName)}</strong>｜${esc(slotDate)} ${esc(startTime)}<br>
+                <span class="muted">${esc(note)}</span>
+              </span>
+              <span class="badge ${badgeClass}">${badgeLabel}</span>
+            </li>
+          `;
+        })
+        .join("");
     }
 
     async function applySlot(slotId) {
-      const message = prompt('給場地方的留言（選填）：例如樂團介紹、預計人數');
-      if (message === null) return; // 按了取消
+      const message = prompt("給場地方的留言（選填）：例如樂團介紹、預計人數");
+      if (message === null) return;
       try {
-        await api(`/api/slots/${slotId}/requests`, { method: 'POST', body: { message } });
-        alert('已送出申請！可以到「表演者後台」查看進度。');
-      } catch (e) {
-        alert(e.message);
+        await api(`/api/slots/${slotId}/requests`, {
+          method: "POST",
+          body: { message }
+        });
+        alert("已送出申請！可於下方「我的場地租借申請」查看審核進度。");
+        await Promise.all([run(), loadMyApplications()]);
+      } catch (err) {
+        alert("申請失敗：" + err.message);
       }
     }
-    form.addEventListener('submit', ev => { ev.preventDefault(); run(); });
-    meReady.then(m => { me = m; run(); });
+
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      run();
+    });
+
+    document.getElementById("reset-btn").addEventListener("click", () => {
+      form.reset();
+      run();
+    });
+
+    document.getElementById("refresh-apps-btn").addEventListener("click", () => {
+      loadMyApplications();
+    });
+
+    (async function init() {
+      try {
+        me = await api("/api/me?t=" + Date.now());
+        myRole = normalizeRole(me?.role);
+      } catch (_) {
+        me = null;
+        myRole = "guest";
+      }
+
+      await fillSelect(form.district, "/api/districts");
+      await Promise.all([run(), loadMyApplications()]);
+    })();
   </script>
 </body>
 </html>

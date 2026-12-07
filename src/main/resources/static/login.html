@@ -8,18 +8,15 @@
 </head>
 <body>
   <header>
-    <h1>Gig Radar <span>演出雷達 v2.3</span></h1>
+    <h1>Gig Radar <span>演出雷達</span></h1>
     <nav>
-      <a href="index.html">演出查詢</a>
-      <a href="merch.html">周邊預購</a>
       <a href="login.html" class="active">登入 / 註冊</a>
     </nav>
   </header>
 
   <main>
-    <div id="session-banner" class="panel" hidden style="margin-bottom: 1.25rem; border-color: #d1d5db;"></div>
     <div class="panels">
-      <!-- 左側：帳號登入 + 一鍵示範角色切換 -->
+      <!-- 左側：帳號登入 + 一鍵角色切換 -->
       <div class="panel">
         <h2>會員登入</h2>
         <form class="stack" id="login-form">
@@ -34,10 +31,10 @@
         <p id="login-msg" class="msg"></p>
 
         <hr style="border:0; border-top:1px solid var(--line); margin:1.25rem 0;">
-        <p class="muted" style="margin:0 0 0.65rem; font-weight:600;">⚡ 快速體驗不同身分視角（自動取得 CSRF 權杖並無限次切換）：</p>
+        <p class="muted" style="margin:0 0 0.65rem; font-weight:600;">⚡ 快速體驗不同角色頁面：</p>
         <div style="display:flex; flex-wrap:wrap; gap:0.5rem;">
-          <button type="button" class="secondary quick-role-btn" data-email="audience@demo.tw" data-redirect="index.html">🎧 一般觀眾登入</button>
-          <button type="button" class="secondary quick-role-btn" data-email="band@demo.tw" data-redirect="performer.html">🎸 表演者 / 主辦方登入</button>
+          <button type="button" class="secondary quick-role-btn" data-email="audience@demo.tw" data-redirect="index.html">🎧 觀眾登入</button>
+          <button type="button" class="secondary quick-role-btn" data-email="band@demo.tw" data-redirect="performer.html?tab=events">🎸 主辦方登入</button>
           <button type="button" class="secondary quick-role-btn" data-email="venue@demo.tw" data-redirect="venue.html">🏛️ 場地方登入</button>
         </div>
       </div>
@@ -46,7 +43,7 @@
       <div class="panel">
         <h2>註冊新帳號</h2>
         <form class="stack" id="reg-form">
-          <label>暱稱 / 樂團或場館名稱
+          <label>暱稱 / 主辦單位或場館名稱
             <input id="reg-name" placeholder="例如：霧島樂隊" required>
           </label>
           <label>Email
@@ -57,9 +54,9 @@
           </label>
           <label>選擇註冊身分
             <select id="reg-role">
-              <option value="audience">一般觀眾（看演出、預購周邊）</option>
-              <option value="performer">表演者 / 主辦方（租借場地、上架演出與周邊）</option>
-              <option value="venue">場地方（發布場館空檔、審核演出租借）</option>
+              <option value="audience">觀眾（演出資訊、周邊預購、我的帳號）</option>
+              <option value="performer">主辦方（演出資訊發布、場地租借、周邊預購後台）</option>
+              <option value="venue">場地方（場地租借後台）</option>
             </select>
           </label>
           <button type="submit">建立帳號並登入</button>
@@ -73,139 +70,99 @@
   <script>
     const ROLE_HOME = {
       audience: "index.html",
-      performer: "performer.html",
+      performer: "performer.html?tab=events",
       venue: "venue.html",
       admin: "admin.html"
     };
 
-    const DEMO_PASS_CANDIDATES = ["demo1234", "Demo1234!"];
-
     const DEMO_ACCOUNTS = {
       "audience@demo.tw": { displayName: "示範觀眾", role: "audience" },
-      "band@demo.tw": { displayName: "示範樂團", role: "performer" },
+      "band@demo.tw": { displayName: "示範主辦方", role: "performer" },
       "venue@demo.tw": { displayName: "The Wall 場地方", role: "venue" }
     };
 
-    function getCsrfHeaders() {
+    function getCsrfToken() {
       const m = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
-      return m ? { "X-XSRF-TOKEN": decodeURIComponent(m[1]) } : {};
+      return m ? decodeURIComponent(m[1]) : "";
     }
 
-    async function ensureCsrfToken() {
-      if (!getCsrfHeaders()["X-XSRF-TOKEN"]) {
-        try {
-          await fetch("/api/auth/me?csrf=" + Date.now(), {
-            credentials: "same-origin",
-            cache: "no-store"
-          });
-        } catch (_) {}
-      }
-      return getCsrfHeaders();
-    }
-
-    async function forceLogout() {
-      try {
-        const csrf = await ensureCsrfToken();
-        await fetch("/api/auth/logout", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: csrf
-        });
-      } catch (_) {}
-    }
-
-    async function checkCurrentSession() {
-      const banner = document.getElementById("session-banner");
-      try {
-        const res = await fetch("/api/auth/me?t=" + Date.now(), {
+    async function ensureCsrfCookie() {
+      let token = getCsrfToken();
+      if (!token) {
+        await fetch("/api/health?t=" + Date.now(), {
           credentials: "same-origin",
           cache: "no-store"
-        });
-        if (!res.ok) return;
-        const me = await res.json();
-        const roleLabel = {
-          audience: "一般觀眾",
-          performer: "表演者 / 主辦方",
-          venue: "場地方（Live House）",
-          admin: "平台管理者"
-        }[me.role] || me.role;
+        }).catch(() => {});
+        token = getCsrfToken();
+      }
+      return token;
+    }
 
-        banner.hidden = false;
-        banner.innerHTML = `
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem;">
-            <span>目前登入身分：<strong>${me.name || me.email}</strong>（<span class="tag">${roleLabel}</span>）</span>
-            <div style="display:flex; gap:0.5rem;">
-              <button type="button" class="secondary" onclick="location.href='${ROLE_HOME[me.role] || "index.html"}'">前往我的工作台 →</button>
-              <button type="button" class="secondary" id="logout-now-btn">登出目前帳號</button>
-            </div>
-          </div>
-        `;
-        document.getElementById("logout-now-btn").addEventListener("click", async () => {
-          await forceLogout();
-          location.reload();
+    async function postJsonWithCsrf(url, payload) {
+      const token = await ensureCsrfCookie();
+      const doFetch = (csrfVal) =>
+        fetch(url, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: {
+            "Content-Type": "application/json",
+            ...(csrfVal ? { "X-XSRF-TOKEN": csrfVal } : {})
+          },
+          ...(payload !== undefined ? { body: JSON.stringify(payload) } : {})
         });
-      } catch (_) {}
+
+      let res = await doFetch(token);
+      if (res.status === 403) {
+        const freshToken = getCsrfToken();
+        if (freshToken && freshToken !== token) {
+          res = await doFetch(freshToken);
+        }
+      }
+      const data = await res.json().catch(() => ({}));
+      return { res, data };
+    }
+
+    function normalizeRole(rawRole) {
+      return String(rawRole || "").replace(/^ROLE_/i, "").trim().toLowerCase();
     }
 
     async function doLogin(email, password, redirectOverride = null) {
       const msg = document.getElementById("login-msg");
       msg.className = "msg";
-      msg.textContent = "正在切換登入狀態…";
+      msg.textContent = "正在進入角色頁面…";
 
       try {
-        await forceLogout();
-        const csrf = await ensureCsrfToken();
+        let result = await postJsonWithCsrf("/api/auth/login", { email, password });
 
-        const passwordsToTry = DEMO_ACCOUNTS[email]
-          ? Array.from(new Set([password, ...DEMO_PASS_CANDIDATES]))
-          : [password];
-
-        let res = null;
-        let data = {};
-        for (const pwd of passwordsToTry) {
-          res = await fetch("/api/auth/login", {
-            method: "POST",
-            credentials: "same-origin",
-            headers: { "Content-Type": "application/json", ...csrf },
-            body: JSON.stringify({ email, password: pwd })
-          });
-          data = await res.json().catch(() => ({}));
-          if (res.ok) break;
-        }
-
-        // 若該示範 Email 在舊資料庫有密碼衝突，自動建立全新體驗帳號並直接登入
-        if ((!res || !res.ok) && DEMO_ACCOUNTS[email]) {
-          msg.textContent = "正在建立專屬體驗帳號並登入…";
+        // 若示範帳號尚未建立，呼叫 /api/auth/register（後端註冊成功即自動登入並回傳 MeOut）
+        if (!result.res.ok && DEMO_ACCOUNTS[email]) {
           const demo = DEMO_ACCOUNTS[email];
-          const freshEmail = email.replace("@", `.${Math.floor(1000 + Math.random() * 9000)}@`);
-          const regRes = await fetch("/api/auth/register", {
-            method: "POST",
-            credentials: "same-origin",
-            headers: { "Content-Type": "application/json", ...csrf },
-            body: JSON.stringify({
-              email: freshEmail,
-              password: "demo1234",
-              displayName: demo.displayName,
-              role: demo.role
-            })
+          result = await postJsonWithCsrf("/api/auth/register", {
+            email,
+            password: "demo1234",
+            displayName: demo.displayName,
+            role: demo.role
           });
-          const regData = await regRes.json().catch(() => ({}));
-          res = regRes;
-          data = regData;
         }
 
-        if (!res || !res.ok) {
+        if (!result.res.ok) {
           msg.className = "msg error";
-          msg.textContent = data.message || data.error || `登入失敗（HTTP ${res ? res.status : "?"}）`;
+          msg.textContent =
+            result.data.detail ||
+            result.data.message ||
+            result.data.error ||
+            `登入失敗（HTTP ${result.res.status}）`;
           return;
         }
 
-        const role = data.role || (DEMO_ACCOUNTS[email] && DEMO_ACCOUNTS[email].role) || "audience";
+        const role =
+          normalizeRole(result.data?.role) ||
+          (DEMO_ACCOUNTS[email] && DEMO_ACCOUNTS[email].role) ||
+          "audience";
+
         msg.className = "msg ok";
-        msg.textContent = `登入成功（${data.name || email}），正在前往專屬頁面…`;
-        setTimeout(() => {
-          location.href = redirectOverride || ROLE_HOME[role] || "index.html";
-        }, 250);
+        msg.textContent = "登入成功，正在前往專屬頁面…";
+        location.href = redirectOverride || ROLE_HOME[role] || "index.html";
       } catch (err) {
         msg.className = "msg error";
         msg.textContent = "連線錯誤：" + err.message;
@@ -237,40 +194,38 @@
       msg.textContent = "建立帳號中…";
 
       try {
-        await forceLogout();
-        const csrf = await ensureCsrfToken();
         const role = document.getElementById("reg-role").value;
         const displayName = document.getElementById("reg-name").value.trim();
+        const regEmail = document.getElementById("reg-email").value.trim();
+        const regPass = document.getElementById("reg-pass").value;
 
-        const res = await fetch("/api/auth/register", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json", ...csrf },
-          body: JSON.stringify({
-            email: document.getElementById("reg-email").value.trim(),
-            password: document.getElementById("reg-pass").value,
-            displayName,
-            role
-          })
+        // AuthController.register 成功後已直接呼叫 signIn() 建立 Session 並回傳 MeOut
+        const result = await postJsonWithCsrf("/api/auth/register", {
+          email: regEmail,
+          password: regPass,
+          displayName,
+          role
         });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
+
+        if (!result.res.ok) {
           msg.className = "msg error";
-          msg.textContent = data.message || data.error || `註冊失敗（HTTP ${res.status}）`;
+          msg.textContent =
+            result.data.detail ||
+            result.data.message ||
+            result.data.error ||
+            `註冊失敗（HTTP ${result.res.status}）`;
           return;
         }
+
+        const finalRole = normalizeRole(result.data?.role || role) || "audience";
         msg.className = "msg ok";
         msg.textContent = "帳號建立成功，正在前往專屬工作台…";
-        setTimeout(() => {
-          location.href = ROLE_HOME[data.role || role] || "index.html";
-        }, 250);
+        location.href = ROLE_HOME[finalRole] || "index.html";
       } catch (err) {
         msg.className = "msg error";
         msg.textContent = "連線錯誤：" + err.message;
       }
     });
-
-    checkCurrentSession();
   </script>
 </body>
 </html>

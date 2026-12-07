@@ -1,41 +1,64 @@
 package tw.gigradar.web;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
+import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.Comparator;
 import java.util.List;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.format.annotation.DateTimeFormat.ISO;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import tw.gigradar.dto.EventOut;
+import tw.gigradar.model.Event;
+import tw.gigradar.model.Venue;
 import tw.gigradar.model.enums.EventSource;
 import tw.gigradar.repository.EventRepository;
+import tw.gigradar.repository.VenueRepository;
+import tw.gigradar.security.AppUserDetails;
 import tw.gigradar.service.BillingService;
 
-/** 2.0 查詢與追蹤演出 —— 2.1 查詢演出。 */
+/** 2.0 查詢與發布演出。 */
 @RestController
 @RequestMapping("/api/events")
 @Tag(name = "2.0 演出查詢")
-@Transactional(readOnly = true)
 public class EventController {
 
     private final EventRepository events;
+    private final VenueRepository venues;
     private final BillingService billing;
 
-    public EventController(EventRepository events, BillingService billing) {
+    public EventController(EventRepository events, VenueRepository venues, BillingService billing) {
         this.events = events;
+        this.venues = venues;
         this.billing = billing;
     }
 
+    public record EventCreate(
+            @NotBlank(message = "請輸入演出名稱") String title,
+            @NotNull(message = "請選擇演出場館") @JsonAlias({"venue_id", "venueId"}) Integer venueId,
+            @NotNull(message = "請選擇演出日期") @JsonAlias({"event_date", "eventDate"}) LocalDate eventDate,
+            @NotNull(message = "請輸入開演時間") @JsonAlias({"start_time", "startTime"}) LocalTime startTime,
+            String genre,
+            String description,
+            @JsonAlias({"ticket_url", "ticketUrl"}) String ticketUrl) {}
+
     @GetMapping
+    @Transactional(readOnly = true)
     public List<EventOut> search(
             @Parameter(description = "起始日期（預設今天）")
             @RequestParam(name = "date_from", required = false) @DateTimeFormat(iso = ISO.DATE) LocalDate dateFrom,
@@ -50,7 +73,6 @@ public class EventController {
         var spec = EventSpecs.searchEvents(dateFrom != null ? dateFrom : LocalDate.now(), dateTo, district, venueId,
                 performer, genre, q, sourceType);
         var page = PageRequest.of(0, limit, Sort.by("eventDate", "startTime"));
-        // 5.2 付費曝光中的演出排到最前面（其餘維持日期順序）
         var promoted = billing.promotedToday();
         return events.findAll(spec, page).stream()
                 .map(e -> EventOut.from(e, promoted.test(e)))
@@ -59,9 +81,52 @@ public class EventController {
     }
 
     @GetMapping("/{eventId}")
+    @Transactional(readOnly = true)
     public EventOut get(@PathVariable int eventId) {
         return events.findById(eventId)
                 .map(EventOut::from)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "找不到這場演出"));
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
+    @Operation(summary = "主辦方 / 表演者發布新演出資訊")
+    public EventOut create(@AuthenticationPrincipal AppUserDetails me,
+                           @Valid @RequestBody EventCreate req) {
+        if (me == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "請先登入");
+        }
+        boolean isPerformerOrAdmin = me.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_PERFORMER".equals(a.getAuthority()) || "ROLE_ADMIN".equals(a.getAuthority()));
+        if (!isPerformerOrAdmin) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "只有主辦方 / 表演者帳號可以發布演出");
+        }
+
+        Venue venue = venues.findById(req.venueId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "找不到指定的演出場館"));
+
+        Event event = new Event(
+                req.title().trim(),
+                venue,
+                req.eventDate(),
+                req.startTime(),
+                EventSource.performer
+        );
+        if (req.genre() != null && !req.genre().isBlank()) {
+            event.setGenre(req.genre().trim());
+        }
+        if (req.description() != null && !req.description().isBlank()) {
+            event.setDescription(req.description().trim());
+        }
+        if (req.ticketUrl() != null && !req.ticketUrl().isBlank()) {
+            event.setTicketUrl(req.ticketUrl().trim());
+        }
+
+        try {
+            return EventOut.from(events.saveAndFlush(event));
+        } catch (DataIntegrityViolationException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "該場館在此日期與時間已有演出排程，請調整時間");
+        }
     }
 }

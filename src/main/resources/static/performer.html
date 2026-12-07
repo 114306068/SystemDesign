@@ -3,80 +3,83 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Gig Radar — 表演者 / 主辦方後台</title>
+  <title>Gig Radar — 主辦方後台</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
     <h1>Gig Radar <span>演出雷達</span></h1>
     <nav>
-      <a href="index.html">演出查詢</a>
-      <a href="slots.html">場地空檔</a>
-      <a href="merch.html">周邊預購</a>
-      <a href="performer.html" class="active">表演者後台</a>
-      <a href="account.html">我的帳號</a>
+      <a href="performer.html?tab=events" class="active">演出資訊發布</a>
+      <a href="slots.html">場地租借</a>
+      <a href="performer.html?tab=merch">周邊預購後台</a>
     </nav>
   </header>
 
   <main>
-    <p id="status" class="muted">載入表演者後台資料中…</p>
+    <p id="status" class="muted">載入主辦方後台資料中…</p>
 
-    <div class="panels" id="perf-panels" hidden>
-      <!-- 左欄：場地租借申請進度 + 快捷找場地 -->
-      <div>
-        <div class="panel">
-          <h2>我的場地租借申請</h2>
-          <ul class="list" id="my-apps"></ul>
-          <div style="margin-top: 1rem;">
-            <button type="button" onclick="location.href='slots.html'">前往「場地空檔」尋找可租借時段 →</button>
-          </div>
-        </div>
-
-        <div class="panel">
-          <h2>演出現場周邊取貨核銷</h2>
-          <form class="stack" id="pickup-form">
-            <label>輸入觀眾 8 碼取貨碼
-              <input id="pickup-code" placeholder="例如：DEMO2345" style="text-transform:uppercase; font-family:monospace;" required>
-            </label>
-            <button type="submit">確認核銷周邊取貨</button>
-          </form>
-          <p id="pickup-msg" class="msg"></p>
-        </div>
+    <!-- 分頁 1：演出資訊發布（?tab=events） -->
+    <div class="panels" id="tab-events-view" hidden>
+      <div class="panel">
+        <h2>發布新演出資訊</h2>
+        <form class="stack" id="event-form">
+          <label>演出名稱
+            <input id="ev-title" placeholder="例如：霧島樂隊《冬夜聲響》台北專場" required>
+          </label>
+          <label>演出場館
+            <select id="ev-venue" required></select>
+          </label>
+          <label>演出日期
+            <input type="date" id="ev-date" required>
+          </label>
+          <label>開演時間
+            <input type="time" id="ev-time" value="20:00" required>
+          </label>
+          <label>音樂風格
+            <select id="ev-genre">
+              <option value="indie">獨立 Indie</option>
+              <option value="rock">搖滾 Rock</option>
+              <option value="folk">民謠 Folk</option>
+              <option value="jazz">爵士 Jazz</option>
+              <option value="electronic">電子 Electronic</option>
+            </select>
+          </label>
+          <label>購票連結（選填）
+            <input type="url" id="ev-ticket" placeholder="https://...">
+          </label>
+          <button type="submit">上架演出資訊</button>
+        </form>
+        <p id="ev-msg" class="msg"></p>
       </div>
 
-      <!-- 右欄：發布新演出資訊 -->
-      <div>
-        <div class="panel">
-          <h2>發布新演出資訊</h2>
-          <form class="stack" id="event-form">
-            <label>演出名稱
-              <input id="ev-title" placeholder="例如：霧島樂隊《冬夜聲響》台北專場" required>
-            </label>
-            <label>演出場館
-              <select id="ev-venue" required></select>
-            </label>
-            <label>演出日期
-              <input type="date" id="ev-date" required>
-            </label>
-            <label>開演時間
-              <input type="time" id="ev-time" value="20:00" required>
-            </label>
-            <label>音樂風格
-              <select id="ev-genre">
-                <option value="indie">獨立 Indie</option>
-                <option value="rock">搖滾 Rock</option>
-                <option value="folk">民謠 Folk</option>
-                <option value="jazz">爵士 Jazz</option>
-                <option value="electronic">電子 Electronic</option>
-              </select>
-            </label>
-            <label>購票連結（選填）
-              <input type="url" id="ev-ticket" placeholder="https://...">
-            </label>
-            <button type="submit">上架演出至首頁查詢</button>
-          </form>
-          <p id="ev-msg" class="msg"></p>
+      <div class="panel">
+        <h2>目前已上架演出一覽</h2>
+        <ul class="list" id="published-events"></ul>
+      </div>
+    </div>
+
+    <!-- 分頁 2：周邊預購後台（?tab=merch） -->
+    <div class="panels" id="tab-merch-view" hidden>
+      <div class="panel">
+        <h2>演出現場周邊取貨核銷</h2>
+        <form class="stack" id="pickup-form">
+          <label>輸入觀眾 8 碼取貨碼
+            <input id="pickup-code" placeholder="例如：DEMO2345" style="text-transform:uppercase; font-family:monospace;" required>
+          </label>
+          <button type="submit">確認核銷周邊取貨</button>
+        </form>
+        <p id="pickup-msg" class="msg"></p>
+      </div>
+
+      <div class="panel">
+        <h2>演出周邊買家取貨名單</h2>
+        <div class="stack" style="margin-bottom: 0.9rem;">
+          <label>選擇場次查詢預購名單
+            <select id="pickup-event-select"></select>
+          </label>
         </div>
+        <ul class="list" id="pickup-list"></ul>
       </div>
     </div>
   </main>
@@ -84,66 +87,167 @@
   <script src="nav.js"></script>
   <script>
     const statusEl = document.getElementById("status");
-    const panelsEl = document.getElementById("perf-panels");
+    const eventsViewEl = document.getElementById("tab-events-view");
+    const merchViewEl = document.getElementById("tab-merch-view");
+    const currentTab =
+      new URLSearchParams(location.search).get("tab") ||
+      (location.hash === "#merch" ? "merch" : "events");
+
+    function escapeHtml(str) {
+      if (str == null) return "";
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function getCsrfToken() {
+      const m = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+      return m ? decodeURIComponent(m[1]) : "";
+    }
 
     async function api(url, opts = {}) {
-      const res = await fetch(url, {
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
-        ...opts
-      });
+      const method = (opts.method || "GET").toUpperCase();
+      let token = getCsrfToken();
+      if (!token && method !== "GET" && method !== "HEAD") {
+        await fetch("/api/health?t=" + Date.now(), {
+          credentials: "same-origin",
+          cache: "no-store"
+        }).catch(() => {});
+        token = getCsrfToken();
+      }
+
+      const doFetch = (csrfVal) =>
+        fetch(url, {
+          credentials: "same-origin",
+          cache: "no-store",
+          ...opts,
+          headers: {
+            "Content-Type": "application/json",
+            ...(csrfVal && method !== "GET" && method !== "HEAD" ? { "X-XSRF-TOKEN": csrfVal } : {}),
+            ...(opts.headers || {})
+          }
+        });
+
+      let res = await doFetch(token);
+      if (res.status === 403 && method !== "GET" && method !== "HEAD") {
+        const freshToken = getCsrfToken();
+        if (freshToken && freshToken !== token) {
+          res = await doFetch(freshToken);
+        }
+      }
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.message || data.error || `HTTP ${res.status}`);
+      if (!res.ok) {
+        throw new Error(data.detail || data.message || data.error || `HTTP ${res.status}`);
+      }
       return data;
+    }
+
+    async function loadEventsData() {
+      const events = await api("/api/events").catch(() => []);
+      const listEl = document.getElementById("published-events");
+      const selectEl = document.getElementById("pickup-event-select");
+
+      if (!Array.isArray(events) || events.length === 0) {
+        listEl.innerHTML = '<li class="empty">目前尚無演出資料。</li>';
+        selectEl.innerHTML = '<option value="">尚無可查詢的演出場次</option>';
+        return;
+      }
+
+      listEl.innerHTML = events
+        .slice(0, 12)
+        .map((ev) => {
+          const venueName = ev.venueName || ev.venue?.name || "未指定場館";
+          const dateText = ev.date || ev.eventDate || "";
+          const timeText = ev.startTime ? String(ev.startTime).slice(0, 5) : "";
+          return `
+            <li>
+              <span>
+                <strong>${escapeHtml(ev.title)}</strong><br>
+                <span class="muted">${escapeHtml(venueName)}｜${escapeHtml(dateText)} ${escapeHtml(timeText)}</span>
+              </span>
+              ${ev.genre ? `<span class="tag">${escapeHtml(ev.genre)}</span>` : ""}
+            </li>
+          `;
+        })
+        .join("");
+
+      selectEl.innerHTML = events
+        .map((ev) => {
+          const dateText = ev.date || ev.eventDate || "";
+          return `<option value="${ev.id}">${escapeHtml(dateText)}｜${escapeHtml(ev.title)}</option>`;
+        })
+        .join("");
+
+      if (events[0]?.id) {
+        await loadPickupList(events[0].id);
+      }
+    }
+
+    async function loadPickupList(eventId) {
+      const listEl = document.getElementById("pickup-list");
+      if (!eventId) {
+        listEl.innerHTML = '<li class="empty">請先選擇演出場次。</li>';
+        return;
+      }
+      try {
+        const items = await api(`/api/events/${eventId}/pickup-list`);
+        if (!Array.isArray(items) || items.length === 0) {
+          listEl.innerHTML = '<li class="empty">此場次目前尚無周邊預購紀錄。</li>';
+          return;
+        }
+        listEl.innerHTML = items
+          .map(
+            (o) => `
+            <li>
+              <span>
+                <strong>${escapeHtml(o.itemName || o.merchName || "周邊商品")}</strong> × ${o.quantity || 1}<br>
+                <span class="muted">買家：${escapeHtml(o.buyerName || o.buyerEmail || "觀眾")}｜取貨碼：<code>${escapeHtml(o.pickupCode || "")}</code></span>
+              </span>
+              <span class="badge ${o.pickedUp ? "accepted" : "pending"}">${o.pickedUp ? "已取貨" : "待取貨"}</span>
+            </li>
+          `
+          )
+          .join("");
+      } catch (err) {
+        listEl.innerHTML = `<li class="empty">${escapeHtml(err.message)}</li>`;
+      }
     }
 
     async function init() {
       let me;
       try {
-        me = await api("/api/auth/me");
+        me = await api("/api/me?t=" + Date.now());
       } catch (_) {
-        statusEl.innerHTML = '請先 <a href="login.html">登入表演者／主辦方帳號</a>。';
+        statusEl.innerHTML = '請先 <a href="login.html">登入主辦方帳號</a>。';
         return;
       }
 
-      if (me.role !== "performer" && me.role !== "admin") {
-        statusEl.textContent = "此頁面僅限「表演者 / 主辦方」帳號使用。";
+      const role = String(me.role || "").replace(/^ROLE_/i, "").trim().toLowerCase();
+      if (role !== "performer" && role !== "admin") {
+        statusEl.textContent = "此頁面僅限「主辦方 / 表演者」帳號使用。";
         return;
       }
 
-      statusEl.textContent = `歡迎回來，${me.name || me.email}（表演者／主辦方管理後台）`;
-      panelsEl.hidden = false;
+      const displayName = me.displayName || me.name || me.email || "";
+      statusEl.textContent =
+        currentTab === "merch"
+          ? `歡迎回來，${displayName}（周邊預購後台）`
+          : `歡迎回來，${displayName}（演出資訊發布後台）`;
 
-      // 載入場館選項
+      eventsViewEl.hidden = currentTab === "merch";
+      merchViewEl.hidden = currentTab !== "merch";
+
       const venues = await api("/api/venues").catch(() => []);
-      document.getElementById("ev-venue").innerHTML = venues
-        .map((v) => `<option value="${v.id}">${v.name}（${v.district || ""}）</option>`)
-        .join("");
+      document.getElementById("ev-venue").innerHTML =
+        Array.isArray(venues) && venues.length > 0
+          ? venues
+              .map((v) => `<option value="${v.id}">${escapeHtml(v.name)}（${escapeHtml(v.district || "")}）</option>`)
+              .join("")
+          : '<option value="">尚無可用場館</option>';
 
-      await loadMyApplications();
-    }
-
-    async function loadMyApplications() {
-      const listEl = document.getElementById("my-apps");
-      const apps = await api("/api/venue-applications/mine").catch(() => []);
-      if (!apps.length) {
-        listEl.innerHTML = '<li class="empty">尚未提出任何場地租借申請，點擊下方按鈕前往找場地！</li>';
-        return;
-      }
-      listEl.innerHTML = apps
-        .map(
-          (a) => `
-          <li>
-            <span>
-              <strong>${a.venueName || "場館"}</strong>｜${a.slotDate || ""} ${a.startTime || ""}<br>
-              <span class="muted">${a.note || "場地租借申請"}</span>
-            </span>
-            <span class="badge ${a.status}">${
-              a.status === "accepted" ? "已核准" : a.status === "rejected" ? "已婉拒" : "審核中"
-            }</span>
-          </li>`
-        )
-        .join("");
+      await loadEventsData();
     }
 
     document.getElementById("event-form").addEventListener("submit", async (e) => {
@@ -162,8 +266,9 @@
           })
         });
         msg.className = "msg ok";
-        msg.textContent = "已成功上架演出資訊！觀眾現在可以在首頁查詢到這場演出。";
+        msg.textContent = "已成功上架演出資訊！";
         e.target.reset();
+        await loadEventsData();
       } catch (err) {
         msg.className = "msg error";
         msg.textContent = err.message;
@@ -182,10 +287,16 @@
         msg.className = "msg ok";
         msg.textContent = `✓ 取貨碼 ${code} 已完成現場核銷！`;
         document.getElementById("pickup-code").value = "";
+        const selectedEventId = document.getElementById("pickup-event-select").value;
+        if (selectedEventId) await loadPickupList(selectedEventId);
       } catch (err) {
         msg.className = "msg error";
         msg.textContent = err.message;
       }
+    });
+
+    document.getElementById("pickup-event-select").addEventListener("change", (e) => {
+      loadPickupList(e.target.value);
     });
 
     init();
