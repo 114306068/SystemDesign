@@ -264,7 +264,7 @@
         res = await postJsonWithCsrf("/api/auth/register", {
           email: target.email,
           password: "demo1234",
-          displayName: target.displayName,
+          display_name: target.displayName,
           role: target.role
         });
       }
@@ -290,7 +290,7 @@
       "display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.6rem; " +
       "background:#ffffff; border:1px solid #e5e7eb; border-radius:8px; padding:0.6rem 1rem; margin:0.9rem auto 1.15rem; max-width:1100px; font-size:0.86rem;";
 
-    const displayName = me?.displayName || me?.name || me?.email || "";
+    const displayName = me?.display_name || me?.name || me?.email || "";
     const switchButtonsHtml = QUICK_ROLES.map((r) => {
       const isCurrent = role === r.role;
       return `<button type="button" class="nav-role-switch-btn" data-role="${r.role}" style="padding:0.28rem 0.65rem; border-radius:6px; border:1px solid ${

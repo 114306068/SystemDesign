@@ -140,7 +140,7 @@
           result = await postJsonWithCsrf("/api/auth/register", {
             email,
             password: "demo1234",
-            displayName: demo.displayName,
+            display_name: demo.displayName,
             role: demo.role
           });
         }
@@ -203,7 +203,7 @@
         const result = await postJsonWithCsrf("/api/auth/register", {
           email: regEmail,
           password: regPass,
-          displayName,
+          display_name: displayName,
           role
         });
 
