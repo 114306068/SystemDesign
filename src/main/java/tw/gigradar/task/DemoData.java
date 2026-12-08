@@ -60,17 +60,17 @@ public class DemoData {
         theWall.setAddress("台北市文山區羅斯福路四段200號B1");
         theWall.setOwner(venueOwner);
         theWall.setClaimStatus(ClaimStatus.approved);
-        List.of("The Wall", "THE WALL", "這牆音樂藝文展演空間", "公館The Wall").forEach(theWall::addAlias);
+        List.of("The Wall", "這牆音樂藝文展演空間", "公館The Wall").forEach(theWall::addAlias);
 
         Venue witchHouse = new Venue("女巫店", "大安區");
         witchHouse.setCapacity(80);
         witchHouse.setAddress("台北市大安區新生南路三段56巷7號");
-        List.of("Witch House", "WITCH HOUSE", "台大女巫店").forEach(witchHouse::addAlias);
+        List.of("Witch House", "台大女巫店").forEach(witchHouse::addAlias);
 
         Venue legacyTaipei = new Venue("Legacy Taipei", "中正區");
         legacyTaipei.setCapacity(1200);
         legacyTaipei.setAddress("台北市中正區八德路一段1號（華山1914創意文化園區中5A館）");
-        List.of("Legacy", "LEGACY", "Legacy Taipei 傳 音樂展演空間", "永豐 Legacy Taipei").forEach(legacyTaipei::addAlias);
+        List.of("Legacy", "Legacy Taipei 傳 音樂展演空間", "永豐 Legacy Taipei").forEach(legacyTaipei::addAlias);
 
         venues.saveAll(List.of(theWall, witchHouse, legacyTaipei));
 

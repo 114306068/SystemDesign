@@ -124,7 +124,7 @@ public class RealVenueSeeder {
                 "台北市文山區羅斯福路四段200號B1",
                 "文山區",
                 600,
-                List.of("The Wall", "THE WALL", "這牆音樂藝文展演空間", "公館The Wall")
+                List.of("The Wall", "這牆音樂藝文展演空間", "公館The Wall")
         );
 
         upsertVenue(
@@ -132,7 +132,7 @@ public class RealVenueSeeder {
                 "台北市大安區新生南路三段56巷7號",
                 "大安區",
                 80,
-                List.of("Witch House", "WITCH HOUSE", "台大女巫店")
+                List.of("Witch House", "台大女巫店")
         );
 
         upsertVenue(
@@ -140,7 +140,7 @@ public class RealVenueSeeder {
                 "台北市中正區八德路一段1號（華山1914創意文化園區中5A館）",
                 "中正區",
                 1200,
-                List.of("Legacy", "LEGACY", "Legacy Taipei 傳 音樂展演空間", "永豐 Legacy Taipei")
+                List.of("Legacy", "Legacy Taipei 傳 音樂展演空間", "永豐 Legacy Taipei")
         );
 
         ensureCrawlSource();
