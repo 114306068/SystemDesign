@@ -39,6 +39,14 @@ public class Venue {
     @Column(nullable = false)
     private ClaimStatus claimStatus = ClaimStatus.unclaimed;
 
+    @Column(length = 255)
+    private String proofOriginalName;
+
+    @Column(length = 512)
+    private String proofStoragePath;
+
+    private LocalDateTime proofSubmittedAt;
+
     @CreationTimestamp
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -74,6 +82,12 @@ public class Venue {
     public void setOwner(User owner) { this.owner = owner; }
     public ClaimStatus getClaimStatus() { return claimStatus; }
     public void setClaimStatus(ClaimStatus claimStatus) { this.claimStatus = claimStatus; }
+    public String getProofOriginalName() { return proofOriginalName; }
+    public void setProofOriginalName(String proofOriginalName) { this.proofOriginalName = proofOriginalName; }
+    public String getProofStoragePath() { return proofStoragePath; }
+    public void setProofStoragePath(String proofStoragePath) { this.proofStoragePath = proofStoragePath; }
+    public LocalDateTime getProofSubmittedAt() { return proofSubmittedAt; }
+    public void setProofSubmittedAt(LocalDateTime proofSubmittedAt) { this.proofSubmittedAt = proofSubmittedAt; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public List<VenueAlias> getAliases() { return aliases; }
 }

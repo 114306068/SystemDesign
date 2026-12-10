@@ -1,5 +1,8 @@
 package tw.gigradar.service;
 
+import java.security.SecureRandom;
+import java.time.LocalDateTime;
+import java.util.Base64;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -46,6 +49,8 @@ public class AccountService {
             return existing;
         }
         User user = new User(email, req.displayName().strip(), req.role(), passwordEncoder.encode(req.password()));
+        user.setEmailVerified(false);
+        createEmailVerification(user);
         return users.save(user);
     }
 
@@ -94,6 +99,49 @@ public class AccountService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "目前的密碼不正確");
         }
         user.setPasswordHash(passwordEncoder.encode(req.newPassword()));
+    }
+
+    public boolean isEmailVerified(Integer userId) {
+        return get(userId).isEmailVerified();
+    }
+
+    @Transactional(readOnly = true)
+    public boolean isEmailVerifiedByEmail(String email) {
+        return users.findByEmail(AppUserDetailsService.normalizeEmail(email))
+                .map(User::isEmailVerified)
+                .orElse(false);
+    }
+
+    public String resendEmailVerification(Integer userId) {
+        User user = get(userId);
+        if (user.isEmailVerified()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Email 已經驗證完成");
+        }
+        return createEmailVerification(user);
+    }
+
+    public void verifyEmail(String token) {
+        if (token == null || token.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "驗證連結無效");
+        }
+        User user = users.findByEmailVerificationToken(token)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "驗證連結無效或已失效"));
+        if (user.getEmailVerificationExpiry() == null ||
+                user.getEmailVerificationExpiry().isBefore(LocalDateTime.now())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "驗證連結已過期，請重新寄送");
+        }
+        user.setEmailVerified(true);
+        user.setEmailVerificationToken(null);
+        user.setEmailVerificationExpiry(null);
+    }
+
+    private String createEmailVerification(User user) {
+        byte[] bytes = new byte[32];
+        new SecureRandom().nextBytes(bytes);
+        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        user.setEmailVerificationToken(token);
+        user.setEmailVerificationExpiry(LocalDateTime.now().plusHours(24));
+        return token;
     }
 
     private static String blankToNull(String s) {

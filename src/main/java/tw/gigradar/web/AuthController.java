@@ -23,6 +23,8 @@ import tw.gigradar.model.User;
 import tw.gigradar.security.AppUserDetails;
 import tw.gigradar.security.AppUserDetailsService;
 import tw.gigradar.service.AccountService;
+import tw.gigradar.service.EmailVerificationService;
+import java.util.Map;
 
 /**
  * 註冊與登入。登出是 POST /api/auth/logout（由 SecurityConfig 處理，回 204）。
@@ -37,12 +39,14 @@ public class AuthController {
     private final AuthenticationManager authManager;
     private final SecurityContextRepository contextRepository;
     private final AccountService accounts;
+    private final EmailVerificationService emailVerification;
 
     public AuthController(AuthenticationManager authManager, SecurityContextRepository contextRepository,
-                          AccountService accounts) {
+                          AccountService accounts, EmailVerificationService emailVerification) {
         this.authManager = authManager;
         this.contextRepository = contextRepository;
         this.accounts = accounts;
+        this.emailVerification = emailVerification;
     }
 
     @PostMapping("/register")
@@ -51,6 +55,7 @@ public class AuthController {
     public MeOut register(@Valid @RequestBody RegisterRequest req, HttpServletRequest request, HttpServletResponse response) {
         User user = accounts.register(req);
         signIn(user.getEmail(), req.password(), request, response);
+        emailVerification.sendVerification(user);
         return MeOut.from(user);
     }
 
@@ -59,6 +64,25 @@ public class AuthController {
     public MeOut login(@Valid @RequestBody LoginRequest req, HttpServletRequest request, HttpServletResponse response) {
         AppUserDetails me = signIn(AppUserDetailsService.normalizeEmail(req.email()), req.password(), request, response);
         return MeOut.from(accounts.get(me.getId()));
+    }
+
+    @GetMapping("/verify-email")
+    @Operation(summary = "驗證 Email")
+    public Map<String, Object> verifyEmail(@RequestParam String token) {
+        accounts.verifyEmail(token);
+        return Map.of("verified", true, "message", "Email 驗證完成");
+    }
+
+    @PostMapping("/resend-verification")
+    @Operation(summary = "重新寄送 Email 驗證信")
+    public Map<String, Object> resendVerification(
+            @org.springframework.security.core.annotation.AuthenticationPrincipal AppUserDetails me) {
+        String token = accounts.resendEmailVerification(me.getId());
+        emailVerification.sendVerification(accounts.get(me.getId()));
+        return Map.of(
+                "verification_requested", true,
+                "verification_token", token,
+                "message", "驗證連結已產生；正式環境請透過郵件寄送");
     }
 
     /** 驗證帳密，成功就把登入狀態存進 Session。 */

@@ -17,32 +17,77 @@
 
   <main>
     <div class="auth-wrap">
-      <!-- 註冊新帳號（可自選身分） -->
-      <div class="panel">
-        <h2>註冊新帳號</h2>
-        <p class="muted" style="margin:0 0 0.9rem; font-size:0.86rem;">
-          已經有帳號、想多一個身分（例如觀眾也想當主辦方）？用<strong>同一組 Email 和原本的密碼</strong>選擇新身分註冊，就會加開到原帳號，不用另外建帳號。
-        </p>
+      <div class="auth-heading">
+        <p class="auth-eyebrow">加入 Gig Radar</p>
+        <h2>建立您的帳號</h2>
+        <p>先選擇身分，再依需求填寫資料。</p>
+      </div>
+
+      <div class="panel auth-panel">
         <form class="stack" id="reg-form">
-          <label>暱稱 / 主辦單位或場館名稱
-            <input id="reg-name" placeholder="例如：霧島樂隊" required>
+          <fieldset class="role-fieldset">
+            <legend>我要註冊為</legend>
+            <div class="role-grid">
+              <label class="role-card">
+                <input type="radio" name="role" value="audience" checked>
+                <span class="role-icon" aria-hidden="true">🎧</span>
+                <span class="role-copy"><strong>觀眾</strong><small>追蹤演出、購買周邊</small></span>
+              </label>
+              <label class="role-card">
+                <input type="radio" name="role" value="performer">
+                <span class="role-icon" aria-hidden="true">🎸</span>
+                <span class="role-copy"><strong>主辦方</strong><small>發布演出、申請場地</small></span>
+              </label>
+              <label class="role-card">
+                <input type="radio" name="role" value="venue">
+                <span class="role-icon" aria-hidden="true">🏛️</span>
+                <span class="role-copy"><strong>場地方</strong><small>管理場地與檔期</small></span>
+              </label>
+            </div>
+          </fieldset>
+
+          <div class="form-grid">
+            <label>暱稱 / 團隊名稱
+              <input id="reg-name" placeholder="例如：霧島樂隊" required>
+            </label>
+            <label>Email
+              <input type="email" id="reg-email" placeholder="you@example.com" required>
+              <small class="field-help">請使用可接收通知的 Email</small>
+            </label>
+            <label>密碼
+              <input type="password" id="reg-pass" minlength="8" placeholder="至少 8 個字元" required>
+            </label>
+          </div>
+
+          <div id="venue-fields" class="venue-fields" hidden>
+            <div class="verify-note">
+              <strong>場地方身份需要額外審核</strong>
+              <span>請準備公司登記、商業登記或場地所有權／租約相關證明。</span>
+              <span class="field-help">證明上傳與審核後端串接中；目前先完成介面流程。</span>
+            </div>
+            <div class="form-grid">
+              <label>場館名稱
+                <input id="venue-name" placeholder="例如：北岸 Live House">
+              </label>
+              <label>行政區
+                <input id="venue-district" placeholder="例如：中山區">
+              </label>
+              <label>場地證明文件
+                <input type="file" id="venue-proof" accept=".pdf,.jpg,.jpeg,.png">
+                <small class="field-help">PDF 或圖片，建議每份不超過 10 MB</small>
+              </label>
+            </div>
+          </div>
+
+          <label class="terms">
+            <input type="checkbox" id="reg-terms" required>
+            <span>我已閱讀並同意<a href="#" onclick="return false;">服務條款</a>與<a href="#" onclick="return false;">隱私權政策</a></span>
           </label>
-          <label>Email
-            <input type="email" id="reg-email" placeholder="you@example.com" required>
-          </label>
-          <label>密碼（至少 8 個字元）
-            <input type="password" id="reg-pass" minlength="8" placeholder="請輸入至少 8 碼密碼" required>
-          </label>
-          <label>選擇註冊身分
-            <select id="reg-role">
-              <option value="audience">觀眾（演出資訊、周邊預購、我的帳號）</option>
-              <option value="performer">主辦方（演出資訊發布、場地租借、周邊預購後台）</option>
-              <option value="venue">場地方（場地租借後台）</option>
-            </select>
-          </label>
-          <button type="submit">建立帳號並登入</button>
+
+          <button type="submit" id="reg-submit">建立帳號</button>
         </form>
         <p id="reg-msg" class="msg"></p>
+        <button type="button" id="resend-verification" class="secondary" hidden>重新寄送驗證信</button>
         <p class="muted auth-switch">已經有帳號？<a href="login.html">登入</a></p>
       </div>
     </div>
@@ -102,6 +147,52 @@
       return String(rawRole || "").replace(/^ROLE_/i, "").trim().toLowerCase();
     }
 
+    const verificationToken = new URLSearchParams(location.search).get("verify");
+    if (verificationToken) {
+      fetch("/api/auth/verify-email?token=" + encodeURIComponent(verificationToken), {
+        credentials: "same-origin"
+      }).then(async (response) => {
+        const data = await response.json().catch(() => ({}));
+        const msg = document.getElementById("reg-msg");
+        msg.className = response.ok ? "msg ok" : "msg error";
+        msg.textContent = response.ok
+          ? "Email 驗證完成，現在可以登入。"
+          : (data.detail || "驗證連結無效或已失效");
+      });
+    }
+
+    const venueFields = document.getElementById("venue-fields");
+    const venueName = document.getElementById("venue-name");
+    const venueDistrict = document.getElementById("venue-district");
+    const venueProof = document.getElementById("venue-proof");
+    const submitButton = document.getElementById("reg-submit");
+
+    document.querySelectorAll('input[name="role"]').forEach((radio) => {
+      radio.addEventListener("change", () => {
+        const role = radio.value;
+        const isVenue = role === "venue";
+        venueFields.hidden = !isVenue;
+        venueName.required = isVenue;
+        venueDistrict.required = isVenue;
+        venueProof.required = isVenue;
+        submitButton.textContent = isVenue
+          ? "建立場地方帳號"
+          : "建立帳號";
+      });
+    });
+
+    document.getElementById("resend-verification").addEventListener("click", async () => {
+      const msg = document.getElementById("reg-msg");
+      const result = await postJsonWithCsrf("/api/auth/resend-verification", undefined);
+      if (result.res.ok) {
+        msg.className = "msg ok";
+        msg.textContent = "驗證連結已重新產生。正式環境請至 Email 信箱點擊驗證連結。";
+      } else {
+        msg.className = "msg error";
+        msg.textContent = result.data.detail || "重新寄送失敗";
+      }
+    });
+
     document.getElementById("reg-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const msg = document.getElementById("reg-msg");
@@ -109,7 +200,7 @@
       msg.textContent = "建立帳號中…";
 
       try {
-        const role = document.getElementById("reg-role").value;
+        const role = document.querySelector('input[name="role"]:checked').value;
         const displayName = document.getElementById("reg-name").value.trim();
         const regEmail = document.getElementById("reg-email").value.trim();
         const regPass = document.getElementById("reg-pass").value;
@@ -133,9 +224,48 @@
         }
 
         const finalRole = normalizeRole(result.data?.role || role) || "audience";
+
+        if (role === "venue") {
+          const venueResult = await postJsonWithCsrf("/api/me/venues", {
+            name: venueName.value.trim(),
+            district: venueDistrict.value.trim(),
+            address: null,
+            capacity: null
+          });
+          if (!venueResult.res.ok) {
+            msg.className = "msg error";
+            msg.textContent = venueResult.data.detail || venueResult.data.message || "場館資料建立失敗";
+            return;
+          }
+
+          if (venueProof.files[0]) {
+            const token = await ensureCsrfCookie();
+            const form = new FormData();
+            form.append("file", venueProof.files[0]);
+            const proofResponse = await fetch(`/api/me/venues/${venueResult.data.id}/proof`, {
+              method: "POST",
+              credentials: "same-origin",
+              headers: token ? { "X-XSRF-TOKEN": token } : {},
+              body: form
+            });
+            if (!proofResponse.ok) {
+              const proofData = await proofResponse.json().catch(() => ({}));
+              msg.className = "msg error";
+              msg.textContent = proofData.detail || "場地證明上傳失敗";
+              return;
+            }
+          }
+        }
+
         msg.className = "msg ok";
-        msg.textContent = "帳號建立成功，正在前往專屬工作台…";
-        location.href = ROLE_HOME[finalRole] || "index.html";
+        msg.textContent = result.data?.email_verified
+          ? "帳號建立成功，正在前往專屬工作台…"
+          : "帳號建立成功；請完成 Email 驗證後再登入。";
+        if (result.data?.email_verified) {
+          location.href = ROLE_HOME[finalRole] || "index.html";
+        } else {
+          document.getElementById("resend-verification").hidden = false;
+        }
       } catch (err) {
         msg.className = "msg error";
         msg.textContent = "連線錯誤：" + err.message;

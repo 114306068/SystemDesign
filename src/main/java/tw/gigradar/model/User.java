@@ -56,6 +56,14 @@ public class User {
     @Column(length = 50)
     private String favoriteGenre;
 
+    @Column(nullable = true)
+    private Boolean emailVerified = true;
+
+    @Column(length = 64)
+    private String emailVerificationToken;
+
+    private LocalDateTime emailVerificationExpiry;
+
     @CreationTimestamp
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -114,6 +122,12 @@ public class User {
     public void setDistrict(String district) { this.district = district; }
     public String getFavoriteGenre() { return favoriteGenre; }
     public void setFavoriteGenre(String favoriteGenre) { this.favoriteGenre = favoriteGenre; }
+    public boolean isEmailVerified() { return emailVerified == null || emailVerified; }
+    public void setEmailVerified(boolean emailVerified) { this.emailVerified = emailVerified; }
+    public String getEmailVerificationToken() { return emailVerificationToken; }
+    public void setEmailVerificationToken(String emailVerificationToken) { this.emailVerificationToken = emailVerificationToken; }
+    public LocalDateTime getEmailVerificationExpiry() { return emailVerificationExpiry; }
+    public void setEmailVerificationExpiry(LocalDateTime emailVerificationExpiry) { this.emailVerificationExpiry = emailVerificationExpiry; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }
 }

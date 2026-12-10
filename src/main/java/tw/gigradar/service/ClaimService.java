@@ -3,6 +3,12 @@ package tw.gigradar.service;
 import static tw.gigradar.service.Errors.*;
 
 import java.util.List;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.LocalDateTime;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tw.gigradar.dto.ClaimRequests.PerformerSetup;
@@ -18,6 +24,7 @@ import tw.gigradar.repository.PerformerRepository;
 import tw.gigradar.repository.UserRepository;
 import tw.gigradar.repository.VenueRepository;
 import tw.gigradar.security.AppUserDetails;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * D1 認領：爬蟲先建立表演者 / 場館（沒有帳號），之後由本人認領。
@@ -114,6 +121,52 @@ public class ClaimService {
         return VenueOut.from(venues.save(venue));
     }
 
+    public VenueOut uploadVenueProof(AppUserDetails me, Integer venueId, MultipartFile file) {
+        guard.requireRole(me, UserRole.venue, "場地方");
+        if (file == null || file.isEmpty()) {
+            throw badRequest("請上傳場地證明文件");
+        }
+        if (file.getSize() > 10 * 1024 * 1024) {
+            throw badRequest("證明文件不能超過 10 MB");
+        }
+        String originalName = file.getOriginalFilename();
+        String lowerName = originalName == null ? "" : originalName.toLowerCase();
+        if (!lowerName.endsWith(".pdf") && !lowerName.endsWith(".jpg") &&
+                !lowerName.endsWith(".jpeg") && !lowerName.endsWith(".png")) {
+            throw badRequest("證明文件僅支援 PDF、JPG 或 PNG");
+        }
+
+        Venue venue = venues.findById(venueId).orElseThrow(() -> notFound("找不到這個場館"));
+        if (!Guard.isOwner(me, venue)) {
+            throw forbidden("只能上傳自己場館的證明文件");
+        }
+
+        try {
+            Path uploadDir = Path.of("uploads", "venue-proofs");
+            Files.createDirectories(uploadDir);
+            String extension = lowerName.substring(lowerName.lastIndexOf('.'));
+            Path target = uploadDir.resolve(UUID.randomUUID() + extension);
+            Files.copy(file.getInputStream(), target, StandardCopyOption.REPLACE_EXISTING);
+            venue.setProofOriginalName(originalName);
+            venue.setProofStoragePath(target.toAbsolutePath().normalize().toString());
+            venue.setProofSubmittedAt(LocalDateTime.now());
+            if (venue.getClaimStatus() == ClaimStatus.rejected) {
+                venue.setClaimStatus(ClaimStatus.pending);
+            }
+            return VenueOut.from(venue);
+        } catch (IOException e) {
+            throw badRequest("證明文件儲存失敗：" + e.getMessage());
+        }
+    }
+
+    public Path venueProofPath(Integer venueId) {
+        Venue venue = venues.findById(venueId).orElseThrow(() -> notFound("找不到這個場館"));
+        if (venue.getProofStoragePath() == null) {
+            throw notFound("這個場館尚未上傳證明文件");
+        }
+        return Path.of(venue.getProofStoragePath());
+    }
+
     // ---------- 管理者審核 ----------
 
     @Transactional(readOnly = true)
@@ -125,6 +178,9 @@ public class ClaimService {
         Venue venue = venues.findById(venueId).orElseThrow(() -> notFound("找不到這個場館"));
         if (venue.getClaimStatus() != ClaimStatus.pending) {
             throw conflict("這個場館目前沒有待審核的認領申請");
+        }
+        if (approve && (venue.getOwner() == null || !venue.getOwner().isEmailVerified())) {
+            throw conflict("申請人尚未完成 Email 驗證，暫不能核准");
         }
         venue.setClaimStatus(approve ? ClaimStatus.approved : ClaimStatus.rejected);
         return VenueClaimOut.from(venue);

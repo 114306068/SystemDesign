@@ -7,6 +7,7 @@ import tw.gigradar.model.User;
 public interface UserRepository extends JpaRepository<User, Integer> {
 
     Optional<User> findByEmail(String email);
+    Optional<User> findByEmailVerificationToken(String emailVerificationToken);
 
     boolean existsByEmail(String email);
 }
