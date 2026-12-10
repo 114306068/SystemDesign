@@ -102,6 +102,26 @@ class ApiTest {
     }
 
     @Test
+    void eventSearchPagesWithTotalHeaders() throws Exception {
+        int total = getJson("/api/events?limit=200").size();
+        assertThat(total).isGreaterThan(2);
+
+        var first = mvc.perform(get("/api/events?limit=2&page=0")).andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(first.getHeader("X-Total-Count")).isEqualTo(String.valueOf(total));
+        assertThat(first.getHeader("X-Total-Pages")).isEqualTo(String.valueOf((total + 1) / 2));
+        JsonNode page0 = json.readTree(first.getContentAsString());
+        JsonNode page1 = getJson("/api/events?limit=2&page=1");
+        assertThat(page0).hasSize(2);
+        assertThat(page1).isNotEmpty();
+
+        Set<Integer> ids = new HashSet<>();
+        for (JsonNode e : each(page0)) ids.add(e.get("id").asInt());
+        for (JsonNode e : each(page1)) assertThat(ids.add(e.get("id").asInt())).isTrue(); // 兩頁不重複
+
+        assertThat(getJson("/api/events?limit=2&page=" + total)).isEmpty(); // 超過最後一頁 → 空陣列
+    }
+
+    @Test
     void eventJsonUsesSnakeCase() throws Exception {
         JsonNode e = getJson("/api/events").get(0);
         assertThat(e.has("event_date")).isTrue();

@@ -72,12 +72,18 @@ public class EventController {
             @RequestParam(required = false) String genre,
             @Parameter(description = "關鍵字（演出名稱）") @RequestParam(required = false) String q,
             @RequestParam(name = "source_type", required = false) EventSource sourceType,
-            @RequestParam(defaultValue = "50") @Min(1) @Max(200) int limit) {
+            @Parameter(description = "每頁筆數") @RequestParam(defaultValue = "50") @Min(1) @Max(200) int limit,
+            @Parameter(description = "第幾頁，從 0 開始。總筆數在回應標頭 X-Total-Count")
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            jakarta.servlet.http.HttpServletResponse response) {
         var spec = EventSpecs.searchEvents(dateFrom != null ? dateFrom : LocalDate.now(), dateTo, district, venueId,
                 performer, category, genre, q, sourceType);
-        var page = PageRequest.of(0, limit, Sort.by("eventDate", "startTime"));
+        var pageable = PageRequest.of(page, limit, Sort.by("eventDate", "startTime"));
         var promoted = billing.promotedToday();
-        return events.findAll(spec, page).stream()
+        var result = events.findAll(spec, pageable);
+        response.setHeader("X-Total-Count", String.valueOf(result.getTotalElements()));
+        response.setHeader("X-Total-Pages", String.valueOf(result.getTotalPages()));
+        return result.stream()
                 .map(e -> EventOut.from(e, promoted.test(e)))
                 .sorted(Comparator.comparing(EventOut::promoted).reversed())
                 .toList();

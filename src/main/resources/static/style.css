@@ -523,3 +523,19 @@ align-items: stretch;
   text-align: center;
   font-size: 0.9rem;
 }
+
+/* 演出列表分頁 */
+.pager {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 1rem;
+  margin: 1.5rem 0 0.5rem;
+}
+.pager button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.pager[hidden] {
+  display: none;
+}

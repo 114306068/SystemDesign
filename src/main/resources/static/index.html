@@ -273,6 +273,11 @@
 
     <p id="status">載入演出資料中…</p>
     <ul class="cards" id="list"></ul>
+    <nav class="pager" id="pager" aria-label="演出列表分頁" hidden>
+      <button type="button" class="secondary" id="prev-page">← 上一頁</button>
+      <span id="page-info"></span>
+      <button type="button" class="secondary" id="next-page">下一頁 →</button>
+    </nav>
   </main>
 
   <!-- 演出完整資訊浮頁 -->
@@ -298,6 +303,13 @@
   <script>
     const statusEl = document.getElementById("status");
     const listEl = document.getElementById("list");
+    const pagerEl = document.getElementById("pager");
+    const prevPageBtn = document.getElementById("prev-page");
+    const nextPageBtn = document.getElementById("next-page");
+    const pageInfoEl = document.getElementById("page-info");
+    const PAGE_SIZE = 20;
+    let currentPage = 0;
+    let totalPages = 1;
     const formEl = document.getElementById("filter-form");
     const categoryEl = document.getElementById("category");
     const genreEl = document.getElementById("genre");
@@ -560,9 +572,19 @@
       document.body.style.overflow = "";
     }
 
-    async function loadEvents() {
+    function renderPager() {
+      pagerEl.hidden = totalPages <= 1;
+      pageInfoEl.textContent = `第 ${currentPage + 1} / ${totalPages} 頁`;
+      prevPageBtn.disabled = currentPage <= 0;
+      nextPageBtn.disabled = currentPage >= totalPages - 1;
+    }
+
+    async function loadEvents(page = 0) {
+      currentPage = page;
       statusEl.textContent = "載入演出資料中…";
       const params = new URLSearchParams();
+      params.set("limit", String(PAGE_SIZE));
+      params.set("page", String(page));
       const q = document.getElementById("q").value.trim();
       const district = document.getElementById("district").value;
       const category = categoryEl.value;
@@ -583,18 +605,24 @@
           throw new Error(`伺服器回應錯誤（HTTP ${res.status}）`);
         }
         const events = await res.json();
+        const totalCount = Number(res.headers.get("X-Total-Count"));
+        totalPages = Math.max(1, Number(res.headers.get("X-Total-Pages")) || 1);
         const linkMap = linkRes && linkRes.ok ? await linkRes.json().catch(() => ({})) : {};
 
         currentEvents = Array.isArray(events) ? events : [];
         currentLinkMap = linkMap || {};
 
         if (currentEvents.length === 0) {
-          statusEl.textContent = "目前沒有符合條件的演出資料（若剛啟動伺服器，背景爬蟲可能仍在抓取三大場館官網，請過幾秒後點「查詢演出」重整）。";
+          statusEl.textContent = "目前沒有符合條件的演出資料（若剛啟動伺服器，背景爬蟲可能仍在抓取各場館資料，請過幾秒後點「查詢演出」重整）。";
           listEl.innerHTML = "";
+          totalPages = 1;
+          renderPager();
           return;
         }
 
-        statusEl.textContent = `共找到 ${currentEvents.length} 場近期演出（點擊卡片可查看完整介紹）`;
+        const total = Number.isFinite(totalCount) && totalCount > 0 ? totalCount : currentEvents.length;
+        statusEl.textContent = `共找到 ${total} 場近期演出（點擊卡片可查看完整介紹）`;
+        renderPager();
         listEl.innerHTML = currentEvents
           .map((ev, idx) => {
             const venueName = ev.venueName || ev.venue?.name || "未指定場館";
@@ -636,8 +664,16 @@
       } catch (err) {
         statusEl.textContent = "無法載入演出資料：" + err.message;
         listEl.innerHTML = "";
+        pagerEl.hidden = true;
       }
     }
+
+    async function goToPage(page) {
+      await loadEvents(page);
+      statusEl.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    prevPageBtn.addEventListener("click", () => goToPage(currentPage - 1));
+    nextPageBtn.addEventListener("click", () => goToPage(currentPage + 1));
 
     listEl.addEventListener("click", (e) => {
       if (e.target.closest("a")) return;
