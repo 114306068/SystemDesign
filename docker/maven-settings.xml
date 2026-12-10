@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 只給 Dockerfile（Render 打包）用：Render 的共用打包主機常被 Maven Central 回 429 限流，
+     改走 Google 架設的 Maven Central 亞洲鏡像（內容與官方相同）。本機開發不受影響。 -->
+<settings xmlns="http://maven.apache.org/SETTINGS/1.2.0">
+  <mirrors>
+    <mirror>
+      <id>google-maven-central-asia</id>
+      <name>Google Maven Central mirror (Asia)</name>
+      <url>https://maven-central-asia.storage-download.googleapis.com/maven2/</url>
+      <mirrorOf>central</mirrorOf>
+    </mirror>
+  </mirrors>
+</settings>
