@@ -31,13 +31,15 @@ import tw.gigradar.repository.VenueAliasRepository;
 import tw.gigradar.repository.VenueRepository;
 
 /**
- * 1. 確保真實場館（The Wall / 女巫店 / Legacy Taipei）、場館別名與官網爬蟲來源存在。
+ * 1. 確保真實場館（The Wall / 女巫店 / Legacy Taipei / 河岸留言 / PIPE / Corner House / NUZONE / Sappho）、
+ *    場館別名與爬蟲來源存在。
  * 2. 清除資料庫中所有歷史殘留的預設假資料（虛構場館、假樂團、假演出、假空檔、假周邊與假訂單）。
  */
 @Component
 public class RealVenueSeeder {
 
     private static final Logger log = LoggerFactory.getLogger(RealVenueSeeder.class);
+    private static final String CRAWL_SOURCE_NAME = "台北 Live House 官網與 KKTIX 爬蟲";
 
     private static final Set<String> FAKE_VENUE_NAMES = Set.of(
             "北岸 Live House",
@@ -141,6 +143,47 @@ public class RealVenueSeeder {
                 "中正區",
                 1200,
                 List.of("Legacy", "Legacy Taipei 傳 音樂展演空間", "永豐 Legacy Taipei")
+        );
+
+        // 以下場館的演出來自 KKTIX 場館售票頁（KktixVenueFeed）與 Sappho 官網 API（SapphoEventsFeed）
+        upsertVenue(
+                "河岸留言西門紅樓展演館",
+                "台北市萬華區西寧南路177號",
+                "萬華區",
+                null,
+                List.of("河岸留言", "河岸留言西門紅樓", "Riverside Live House")
+        );
+
+        upsertVenue(
+                "PIPE Live Music",
+                "台北市中正區思源街1號（公館水岸廣場）",
+                "中正區",
+                null,
+                List.of("PIPE", "水管音樂", "PIPE 水管音樂")
+        );
+
+        upsertVenue(
+                "Corner House 角落文創展演空間",
+                "台北市南港區忠孝東路六段21號1樓",
+                "南港區",
+                null,
+                List.of("Corner House", "角落文創展演空間")
+        );
+
+        upsertVenue(
+                "NUZONE 展演空間",
+                "台北市大安區市民大道三段198號2樓（統創大樓2樓）",
+                "大安區",
+                null,
+                List.of("NUZONE", "NUZONE展演空間")
+        );
+
+        upsertVenue(
+                "Sappho Live Jazz",
+                "台北市中山區林森北路500號B1",
+                "中山區",
+                null,
+                List.of("Sappho", "薩珀音樂餐坊", "Sappho Live Jazz (薩珀音樂餐坊)")
         );
 
         ensureCrawlSource();
@@ -338,7 +381,7 @@ public class RealVenueSeeder {
         }
     }
 
-    private void upsertVenue(String name, String address, String district, int capacity, List<String> aliasList) {
+    private void upsertVenue(String name, String address, String district, Integer capacity, List<String> aliasList) {
         Venue foundVenue = null;
         for (Venue v : venues.findAll()) {
             if (name.equals(v.getName())) {
@@ -359,7 +402,8 @@ public class RealVenueSeeder {
             existing.add(va.getAlias());
         }
         for (String alias : aliasList) {
-            if (!existing.contains(alias)) {
+            // MySQL 的比對不分大小寫，這裡也不分，避免撞到唯一鍵
+            if (existing.stream().noneMatch(a -> a.equalsIgnoreCase(alias))) {
                 aliases.save(new VenueAlias(venue, alias));
             }
         }
@@ -370,8 +414,11 @@ public class RealVenueSeeder {
                 .filter(s -> "taipei-livehouse-web".equals(s.getModule()))
                 .findFirst();
         if (found.isEmpty()) {
-            CrawlSource cs = new CrawlSource("台北三大 Live House 官網爬蟲", "taipei-livehouse-web", 1);
+            CrawlSource cs = new CrawlSource(CRAWL_SOURCE_NAME, "taipei-livehouse-web", 1);
             crawlSources.save(cs);
+        } else if (!CRAWL_SOURCE_NAME.equals(found.get().getName())) {
+            found.get().setName(CRAWL_SOURCE_NAME);
+            crawlSources.save(found.get());
         }
     }
 }

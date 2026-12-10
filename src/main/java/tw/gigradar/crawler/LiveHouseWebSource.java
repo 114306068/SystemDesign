@@ -1,5 +1,6 @@
 package tw.gigradar.crawler;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -18,7 +19,8 @@ import org.springframework.stereotype.Component;
 import tw.gigradar.task.RealVenueSeeder;
 
 /**
- * 真實場館節目爬蟲（Legacy Taipei / The Wall Live House / 女巫店）。
+ * 真實場館節目爬蟲：Legacy Taipei / The Wall Live House / 女巫店官網，
+ * 加上 KKTIX 場館售票頁（{@link KktixVenueFeed}）與 Sappho 官網活動 API（{@link SapphoEventsFeed}）。
  * 1. 「來源 (sourceUrl)」記錄該場演出的官方活動詳情網址。
  * 2. 「立即購票 (ticketUrl)」深入活動內頁擷取實際售票網站連結（iNDIEVOX / KKTIX / 拓元 / Accupass 等）。
  * 3. 「演出簡介 (description)」擷取活動內文、演出陣容說明、票價與進場時間。
@@ -87,10 +89,14 @@ public class LiveHouseWebSource implements Source {
     private record DetailPageInfo(String ticketUrl, String description) {}
 
     private final RealVenueSeeder seeder;
+    private final KktixVenueFeed kktix;
+    private final SapphoEventsFeed sappho;
     private final Map<String, DetailPageInfo> detailPageCache = new HashMap<>();
 
-    public LiveHouseWebSource(RealVenueSeeder seeder) {
+    public LiveHouseWebSource(RealVenueSeeder seeder, KktixVenueFeed kktix, SapphoEventsFeed sappho) {
         this.seeder = seeder;
+        this.kktix = kktix;
+        this.sappho = sappho;
     }
 
     @Override
@@ -106,20 +112,25 @@ public class LiveHouseWebSource implements Source {
 
         List<RawEvent> results = new ArrayList<>();
         Set<String> seen = new HashSet<>();
+        // KKTIX / Sappho 的資料有準確的開演時間與售票連結，先收；
+        // 官網頁面若同一場館同一天已有這些資料，就不再重複加入（例如 The Wall 同時在 artists.tw 與 KKTIX）
+        Set<String> feedVenueDays = new HashSet<>();
+        LocalDate today = LocalDate.now();
 
-        for (RawEvent ev : fetchLegacyOfficial()) {
-            if (seen.add(ev.venueName() + "|" + ev.dateText() + "|" + ev.title())) {
+        List<RawEvent> feedEvents = new ArrayList<>(kktix.fetchAll(today));
+        feedEvents.addAll(sappho.fetchAll(today));
+        for (RawEvent ev : feedEvents) {
+            if (seen.add(ev.venueName() + "|" + ev.dateText() + "|" + ev.timeText() + "|" + ev.title())) {
                 results.add(ev);
+                feedVenueDays.add(ev.venueName() + "|" + ev.dateText());
             }
         }
 
-        for (RawEvent ev : fetchTheWallOfficial()) {
-            if (seen.add(ev.venueName() + "|" + ev.dateText() + "|" + ev.title())) {
-                results.add(ev);
-            }
-        }
-
-        for (RawEvent ev : fetchWitchHouseOfficial()) {
+        List<RawEvent> officialEvents = new ArrayList<>(fetchLegacyOfficial());
+        officialEvents.addAll(fetchTheWallOfficial());
+        officialEvents.addAll(fetchWitchHouseOfficial());
+        for (RawEvent ev : officialEvents) {
+            if (feedVenueDays.contains(ev.venueName() + "|" + normalizeDateKey(ev.dateText()))) continue;
             if (seen.add(ev.venueName() + "|" + ev.dateText() + "|" + ev.title())) {
                 results.add(ev);
             }
@@ -655,6 +666,15 @@ public class LiveHouseWebSource implements Source {
         if (normalized.length() < 6) return null;
         String formatted = WITCH_META_BREAK.matcher(normalized).replaceAll("\n").trim();
         return truncateCleanly(formatted, MAX_DESCRIPTION_LENGTH);
+    }
+
+    /** 把官網的日期字串轉成 yyyy/MM/dd，好跟 KKTIX / Sappho 的場次比對；轉不了就原樣回傳。 */
+    private static String normalizeDateKey(String dateText) {
+        try {
+            return CrawlerPipeline.parseDate(dateText, LocalDate.now()).format(java.time.format.DateTimeFormatter.ofPattern("yyyy/MM/dd"));
+        } catch (RuntimeException e) {
+            return dateText;
+        }
     }
 
     private static String normalizeSpaces(String s) {
