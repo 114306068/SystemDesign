@@ -302,10 +302,27 @@
       }; font-size:0.8rem; cursor:pointer; font-weight:${isCurrent ? "600" : "500"};">${r.label}</button>`;
     }).join("");
 
+    // 自己註冊的帳號：可以切換到已擁有的身分，或加開還沒有的身分（同一組 Email / 密碼）
+    const SELF_ROLES = ["audience", "performer", "venue"];
+    const ownedRoles = (Array.isArray(me?.roles) ? me.roles : [me?.role]).map(normalizeRole).filter(Boolean);
+    const ownRoleButtonsHtml = isDemoAccount ? "" : SELF_ROLES.map((r) => {
+      const owned = ownedRoles.includes(r);
+      const isCurrent = role === r;
+      const label = owned ? ROLE_LABELS[r] : "＋" + ROLE_LABELS[r].replace(/^\S+\s/, "");
+      return `<button type="button" class="nav-own-role-btn" data-role="${r}" data-owned="${owned}" title="${
+        owned ? (isCurrent ? "目前身分" : "切換成這個身分") : "為這個帳號加開這個身分"
+      }" style="padding:0.28rem 0.65rem; border-radius:6px; border:1px ${owned ? "solid" : "dashed"} ${
+        isCurrent ? "#111827" : "#d1d5db"
+      }; background:${isCurrent ? "#111827" : owned ? "#f9fafb" : "#ffffff"}; color:${
+        isCurrent ? "#ffffff" : owned ? "#111827" : "#6b7280"
+      }; font-size:0.8rem; cursor:${isCurrent ? "default" : "pointer"}; font-weight:${isCurrent ? "600" : "500"};">${label}</button>`;
+    }).join("");
+
     bar.innerHTML = `
       <span>目前角色：<strong>${ROLE_LABELS[role] || role}</strong>${displayName ? `（${displayName}）` : ""}</span>
       <span style="display:flex; flex-wrap:wrap; gap:0.4rem; align-items:center;">
         ${switchButtonsHtml ? `<span style="color:#6b7280; font-size:0.8rem;">切換角色：</span>${switchButtonsHtml}` : ""}
+        ${ownRoleButtonsHtml ? `<span style="color:#6b7280; font-size:0.8rem;">我的身分：</span>${ownRoleButtonsHtml}` : ""}
         <button type="button" id="nav-logout-btn" style="padding:0.28rem 0.65rem; border-radius:6px; border:1px solid #fca5a5; background:#fef2f2; color:#b91c1c; font-size:0.8rem; cursor:pointer;">登出</button>
       </span>
     `;
@@ -319,6 +336,26 @@
           btn.textContent = "切換中…";
           quickSwitchAccount(target);
         }
+      });
+    });
+
+    bar.querySelectorAll(".nav-own-role-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const target = btn.dataset.role;
+        if (target === role) return;
+        const owned = btn.dataset.owned === "true";
+        const roleName = ROLE_LABELS[target].replace(/^\S+\s/, "");
+        if (!owned && !confirm(`要為這個帳號加開「${roleName}」身分嗎？之後可以在這裡隨時切換。`)) return;
+        btn.disabled = true;
+        btn.textContent = owned ? "切換中…" : "加開中…";
+        const res = await postJsonWithCsrf(owned ? "/api/me/active-role" : "/api/me/roles", { role: target }).catch(() => null);
+        if (res && res.ok) {
+          location.href = ROLE_HOME[target] || "index.html";
+          return;
+        }
+        const errData = res ? await res.json().catch(() => ({})) : {};
+        alert((owned ? "切換身分失敗：" : "加開身分失敗：") + (errData.detail || errData.message || (res ? `HTTP ${res.status}` : "連線錯誤")));
+        location.reload();
       });
     });
 
