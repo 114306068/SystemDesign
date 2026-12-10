@@ -3,6 +3,7 @@ package tw.gigradar.task;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -26,8 +27,11 @@ import tw.gigradar.service.PasswordHasher;
  * 1. 若資料庫為空，建立真實場館、抽成規則與真實官網爬蟲來源。
  * 2. 自動清除資料庫中所有歷史殘留的預設假資料（虛構場館、假樂團、假演出、假空檔、假周邊與假訂單）。
  * 3. 若資料庫尚無真實爬蟲演出，或需更新活動來源與售票網址，立即執行真實官網爬蟲。
+ *
+ * <p>測試環境以 gigradar.startup-init.enabled=false 關閉，避免預先寫入示範帳號、連外跑爬蟲。
  */
 @Component
+@ConditionalOnProperty(name = "gigradar.startup-init.enabled", havingValue = "true", matchIfMissing = true)
 public class StartupCrawlerInitializer {
 
     private static final Logger log = LoggerFactory.getLogger(StartupCrawlerInitializer.class);

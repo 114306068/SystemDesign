@@ -17,6 +17,7 @@ import tw.gigradar.model.Notification;
 import tw.gigradar.model.Performer;
 import tw.gigradar.repository.EventRepository;
 import tw.gigradar.repository.NotificationRepository;
+import tw.gigradar.support.TestDemoData;
 import tw.gigradar.task.DemoData;
 
 /** 1.3 比對寫入：去重合併、未知場館、通知追蹤者。 */
@@ -30,7 +31,7 @@ class CrawlerPipelineTest {
     @Autowired CrawlerPipeline pipeline;
     @Autowired EventRepository events;
     @Autowired NotificationRepository notifications;
-    @Autowired DemoData demoData;
+    @Autowired TestDemoData demoData;
 
     @BeforeEach
     void seed() {

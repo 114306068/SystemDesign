@@ -26,6 +26,7 @@ import tw.gigradar.model.enums.EventSource;
 import tw.gigradar.repository.CrawlSourceRepository;
 import tw.gigradar.repository.EventRepository;
 import tw.gigradar.repository.VenueRepository;
+import tw.gigradar.support.TestDemoData;
 import tw.gigradar.task.DemoData;
 
 /** API 測試：每個測試前放入示範資料，測試結束自動復原（@Transactional）。不需要 MySQL。 */
@@ -37,7 +38,7 @@ class ApiTest {
 
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
-    @Autowired DemoData demoData;
+    @Autowired TestDemoData demoData;
     @Autowired CrawlSourceRepository crawlSources;
     @Autowired EventRepository events;
     @Autowired VenueRepository venues;

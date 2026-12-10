@@ -24,6 +24,7 @@ import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 import tw.gigradar.repository.NotificationRepository;
+import tw.gigradar.support.TestDemoData;
 import tw.gigradar.task.DemoData;
 
 /**
@@ -38,7 +39,7 @@ class ModulesTest {
 
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
-    @Autowired DemoData demoData;
+    @Autowired TestDemoData demoData;
     @Autowired NotificationRepository notifications;
 
     MockHttpSession audience, band, venue, venue2, admin;

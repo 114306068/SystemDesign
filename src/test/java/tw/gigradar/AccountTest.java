@@ -26,6 +26,7 @@ import tw.gigradar.model.User;
 import tw.gigradar.repository.EventRepository;
 import tw.gigradar.repository.NotificationRepository;
 import tw.gigradar.repository.UserRepository;
+import tw.gigradar.support.TestDemoData;
 import tw.gigradar.task.DemoData;
 
 /** 登入、註冊、個人資料、我的追蹤與通知。走真正的登入 API，用 Session 帶著登入狀態。 */
@@ -37,7 +38,7 @@ class AccountTest {
 
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
-    @Autowired DemoData demoData;
+    @Autowired TestDemoData demoData;
     @Autowired UserRepository users;
     @Autowired EventRepository events;
     @Autowired NotificationRepository notifications;
