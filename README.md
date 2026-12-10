@@ -4,6 +4,17 @@
 
 技術：Java 21 · Spring Boot 3.5 · Spring Data JPA（Hibernate）· MySQL 8 · 純 HTML/CSS/JS 前端
 
+## 線上版本
+
+**<https://gig-radar-69bt.onrender.com>**（部署在 Render，資料庫為 Render Postgres）
+
+- 登入：<https://gig-radar-69bt.onrender.com/login.html>、註冊：<https://gig-radar-69bt.onrender.com/register.html>
+- API 文件：<https://gig-radar-69bt.onrender.com/docs>
+- 示範帳號：登入頁的快速登入按鈕（觀眾 / 主辦方 / 場地方），密碼皆為 `demo1234`
+- `main` 有新的 commit 時會自動重新部署（約 5–8 分鐘）
+- 免費方案：閒置 15 分鐘會休眠，第一次打開要等約 1 分鐘喚醒
+- 雲端主機抓不到 The Wall 的演出（artists.tw 擋雲端機房 IP），只有 Legacy 與女巫店；本機執行則三間都抓得到
+
 ## 快速開始（Windows PowerShell）
 
 需要先裝好 **JDK 21**。Maven 不用另外裝，專案附了 Maven Wrapper（`mvnw.cmd`），第一次執行會自動下載。
