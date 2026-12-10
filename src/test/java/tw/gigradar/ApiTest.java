@@ -157,6 +157,7 @@ class ApiTest {
         mvc.perform(get("/index.html")).andExpect(status().isOk());
         mvc.perform(get("/slots.html")).andExpect(status().isOk());
         mvc.perform(get("/login.html")).andExpect(status().isOk());
+        mvc.perform(get("/register.html")).andExpect(status().isOk());
         mvc.perform(get("/account.html")).andExpect(status().isOk());
         for (String page : new String[] {"/merch.html", "/performer.html", "/venue.html", "/admin.html"}) {
             mvc.perform(get(page)).andExpect(status().isOk());

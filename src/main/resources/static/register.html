@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gig Radar — 註冊</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Gig Radar <span>演出雷達</span></h1>
+    <nav>
+      <a href="login.html">登入</a>
+      <a href="register.html" class="active">註冊</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="auth-wrap">
+      <!-- 註冊新帳號（可自選身分） -->
+      <div class="panel">
+        <h2>註冊新帳號</h2>
+        <p class="muted" style="margin:0 0 0.9rem; font-size:0.86rem;">
+          已經有帳號、想多一個身分（例如觀眾也想當主辦方）？用<strong>同一組 Email 和原本的密碼</strong>選擇新身分註冊，就會加開到原帳號，不用另外建帳號。
+        </p>
+        <form class="stack" id="reg-form">
+          <label>暱稱 / 主辦單位或場館名稱
+            <input id="reg-name" placeholder="例如：霧島樂隊" required>
+          </label>
+          <label>Email
+            <input type="email" id="reg-email" placeholder="you@example.com" required>
+          </label>
+          <label>密碼（至少 8 個字元）
+            <input type="password" id="reg-pass" minlength="8" placeholder="請輸入至少 8 碼密碼" required>
+          </label>
+          <label>選擇註冊身分
+            <select id="reg-role">
+              <option value="audience">觀眾（演出資訊、周邊預購、我的帳號）</option>
+              <option value="performer">主辦方（演出資訊發布、場地租借、周邊預購後台）</option>
+              <option value="venue">場地方（場地租借後台）</option>
+            </select>
+          </label>
+          <button type="submit">建立帳號並登入</button>
+        </form>
+        <p id="reg-msg" class="msg"></p>
+        <p class="muted auth-switch">已經有帳號？<a href="login.html">登入</a></p>
+      </div>
+    </div>
+  </main>
+
+  <script src="nav.js"></script>
+  <script>
+    const ROLE_HOME = {
+      audience: "index.html",
+      performer: "performer.html?tab=events",
+      venue: "venue.html",
+      admin: "admin.html"
+    };
+
+    function getCsrfToken() {
+      const m = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+      return m ? decodeURIComponent(m[1]) : "";
+    }
+
+    async function ensureCsrfCookie() {
+      let token = getCsrfToken();
+      if (!token) {
+        await fetch("/api/health?t=" + Date.now(), {
+          credentials: "same-origin",
+          cache: "no-store"
+        }).catch(() => {});
+        token = getCsrfToken();
+      }
+      return token;
+    }
+
+    async function postJsonWithCsrf(url, payload) {
+      const token = await ensureCsrfCookie();
+      const doFetch = (csrfVal) =>
+        fetch(url, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: {
+            "Content-Type": "application/json",
+            ...(csrfVal ? { "X-XSRF-TOKEN": csrfVal } : {})
+          },
+          ...(payload !== undefined ? { body: JSON.stringify(payload) } : {})
+        });
+
+      let res = await doFetch(token);
+      if (res.status === 403) {
+        const freshToken = getCsrfToken();
+        if (freshToken && freshToken !== token) {
+          res = await doFetch(freshToken);
+        }
+      }
+      const data = await res.json().catch(() => ({}));
+      return { res, data };
+    }
+
+    function normalizeRole(rawRole) {
+      return String(rawRole || "").replace(/^ROLE_/i, "").trim().toLowerCase();
+    }
+
+    document.getElementById("reg-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById("reg-msg");
+      msg.className = "msg";
+      msg.textContent = "建立帳號中…";
+
+      try {
+        const role = document.getElementById("reg-role").value;
+        const displayName = document.getElementById("reg-name").value.trim();
+        const regEmail = document.getElementById("reg-email").value.trim();
+        const regPass = document.getElementById("reg-pass").value;
+
+        // AuthController.register 成功後已直接呼叫 signIn() 建立 Session 並回傳 MeOut
+        const result = await postJsonWithCsrf("/api/auth/register", {
+          email: regEmail,
+          password: regPass,
+          display_name: displayName,
+          role
+        });
+
+        if (!result.res.ok) {
+          msg.className = "msg error";
+          msg.textContent =
+            result.data.detail ||
+            result.data.message ||
+            result.data.error ||
+            `註冊失敗（HTTP ${result.res.status}）`;
+          return;
+        }
+
+        const finalRole = normalizeRole(result.data?.role || role) || "audience";
+        msg.className = "msg ok";
+        msg.textContent = "帳號建立成功，正在前往專屬工作台…";
+        location.href = ROLE_HOME[finalRole] || "index.html";
+      } catch (err) {
+        msg.className = "msg error";
+        msg.textContent = "連線錯誤：" + err.message;
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 /**
  * Gig Radar 角色動態橫欄與頁面分流控制器（對齊 GET /api/me 與 Spring Security CSRF）
- * - 未登入：登入 / 註冊
+ * - 未登入：登入、註冊（login.html / register.html）
  * - 觀眾：演出資訊、周邊預購、我的帳號
  * - 主辦方：演出資訊發布、場地租借、周邊預購後台
  * - 場地方：場地租借後台
@@ -159,14 +159,14 @@
   };
 
   const ALLOWED_PAGES = {
-    guest: ["login.html"],
+    guest: ["login.html", "register.html"],
     audience: ["index.html", "merch.html", "account.html"],
     performer: ["performer.html", "slots.html"],
     venue: ["venue.html"],
     admin: ["admin.html", "performer.html", "slots.html", "venue.html", "index.html", "merch.html", "account.html"]
   };
 
-  // 頁面分流：未登入統一進入 login.html；已登入若停留在非該角色頁面則自動導向專屬首頁
+  // 頁面分流：未登入只能在 login.html / register.html；已登入若停留在非該角色頁面則自動導向專屬首頁
   const allowed = ALLOWED_PAGES[role] || ALLOWED_PAGES.guest;
   if (!allowed.includes(currentFile)) {
     location.replace(ROLE_HOME[role] || "login.html");
@@ -176,7 +176,8 @@
   // 各角色專屬上方橫欄選單
   const menus = {
     guest: [
-      { href: "login.html", label: "登入 / 註冊" }
+      { href: "login.html", label: "登入" },
+      { href: "register.html", label: "註冊" }
     ],
     audience: [
       { href: "index.html", label: "演出資訊" },

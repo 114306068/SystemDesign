@@ -69,7 +69,7 @@ async function renderNav() {
   const me = await currentUser().catch(() => null);
   if (!nav) return me;
   if (me && DASHBOARD[me.role]) navLink(nav, ...DASHBOARD[me.role]);
-  navLink(nav, me ? 'account.html' : 'login.html', me ? `👤 ${me.display_name}` : '登入 / 註冊');
+  navLink(nav, me ? 'account.html' : 'login.html', me ? `👤 ${me.display_name}` : '登入');
   return me;
 }
 

@@ -513,3 +513,13 @@ flex-direction: column;
 align-items: stretch;
 }
 }
+/* 登入 / 註冊頁：單欄置中 */
+.auth-wrap {
+  max-width: 480px;
+  margin: 0 auto;
+}
+.auth-switch {
+  margin: 1.1rem 0 0;
+  text-align: center;
+  font-size: 0.9rem;
+}
