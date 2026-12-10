@@ -1,8 +1,6 @@
 package tw.gigradar.model;
 
 import jakarta.persistence.*;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,7 +28,7 @@ public class Performer {
     @Column(length = 50)
     private String genre;
 
-    @JdbcTypeCode(SqlTypes.LONG32VARCHAR)
+    @Column(columnDefinition = "text")
     private String bio;
 
     @Column(length = 500)

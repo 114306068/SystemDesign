@@ -1,8 +1,6 @@
 package tw.gigradar.model;
 
 import jakarta.persistence.*;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
 import java.time.LocalDateTime;
 import tw.gigradar.model.enums.CrawlRunStatus;
 
@@ -36,7 +34,7 @@ public class CrawlRun {
     @Enumerated(EnumType.STRING)
     private CrawlRunStatus status;
 
-    @JdbcTypeCode(SqlTypes.LONG32VARCHAR)
+    @Column(columnDefinition = "text")
     private String message;
 
     protected CrawlRun() {}

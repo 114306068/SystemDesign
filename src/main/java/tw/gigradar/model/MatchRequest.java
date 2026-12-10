@@ -1,8 +1,6 @@
 package tw.gigradar.model;
 
 import jakarta.persistence.*;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import org.hibernate.annotations.CreationTimestamp;
@@ -27,7 +25,7 @@ public class MatchRequest {
     @JoinColumn(name = "performer_id", nullable = false)
     private Performer performer;
 
-    @JdbcTypeCode(SqlTypes.LONG32VARCHAR)
+    @Column(columnDefinition = "text")
     private String message;
 
     @Enumerated(EnumType.STRING)
