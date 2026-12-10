@@ -17,23 +17,28 @@
 
   <main>
     <div class="auth-wrap">
-      <!-- 帳號登入 + 示範帳號快速登入 -->
-      <div class="panel">
-        <h2>會員登入</h2>
+      <div class="auth-heading">
+        <p class="auth-eyebrow">歡迎回來</p>
+        <h2>登入 Gig Radar</h2>
+        <p>管理演出、場地或周邊預購。</p>
+      </div>
+
+      <div class="panel auth-panel">
         <form class="stack" id="login-form">
           <label>Email
             <input type="email" id="login-email" placeholder="例如：band@demo.tw" required>
           </label>
-          <label>密碼
-            <input type="password" id="login-pass" placeholder="請輸入密碼（示範帳號為 demo1234）" required>
+          <label>
+            <span class="label-row"><span>密碼</span><a href="#" onclick="return false;">忘記密碼？</a></span>
+            <input type="password" id="login-pass" placeholder="請輸入密碼" required>
           </label>
           <button type="submit">登入</button>
         </form>
         <p id="login-msg" class="msg"></p>
 
-        <hr style="border:0; border-top:1px solid var(--line); margin:1.25rem 0;">
-        <p class="muted" style="margin:0 0 0.65rem; font-weight:600;">⚡ 快速體驗不同角色頁面：</p>
-        <div style="display:flex; flex-wrap:wrap; gap:0.5rem;">
+        <div class="demo-divider"><span>快速體驗</span></div>
+        <p class="muted demo-copy">使用示範帳號進入各角色工作台，密碼皆為 demo1234。</p>
+        <div class="demo-role-grid">
           <button type="button" class="secondary quick-role-btn" data-email="audience@demo.tw" data-redirect="index.html">🎧 觀眾登入</button>
           <button type="button" class="secondary quick-role-btn" data-email="band@demo.tw" data-redirect="performer.html?tab=events">🎸 主辦方登入</button>
           <button type="button" class="secondary quick-role-btn" data-email="venue@demo.tw" data-redirect="venue.html">🏛️ 場地方登入</button>

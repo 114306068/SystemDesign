@@ -36,7 +36,7 @@ public class SecurityConfig {
     SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityContextRepository contextRepository) throws Exception {
         http
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/auth/register", "/api/auth/login", "/api/health").permitAll()
+                        .requestMatchers("/api/auth/register", "/api/auth/login", "/api/auth/verify-email", "/api/health").permitAll()
                         // 下面兩個雖然是 GET，但只給相關的人看（申請留言、買家名單）
                         .requestMatchers(HttpMethod.GET, "/api/slots/*/requests", "/api/events/*/pickup-list").authenticated()
                         .requestMatchers(HttpMethod.GET,

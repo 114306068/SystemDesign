@@ -18,17 +18,20 @@ public class AppUserDetails implements UserDetails, CredentialsContainer {
     private final Integer id;
     private final String email;
     private final UserRole role;
+    private final boolean emailVerified;
     private String passwordHash;
 
     public AppUserDetails(User user) {
         this.id = user.getId();
         this.email = user.getEmail();
         this.role = user.getRole();
+        this.emailVerified = user.isEmailVerified();
         this.passwordHash = user.getPasswordHash();
     }
 
     public Integer getId() { return id; }
     public UserRole getRole() { return role; }
+    public boolean isEmailVerified() { return emailVerified; }
 
     @Override
     public String getUsername() { return email; }

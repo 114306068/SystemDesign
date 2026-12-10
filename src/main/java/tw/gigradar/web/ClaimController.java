@@ -14,6 +14,14 @@ import tw.gigradar.dto.VenueClaimOut;
 import tw.gigradar.dto.VenueOut;
 import tw.gigradar.security.AppUserDetails;
 import tw.gigradar.service.ClaimService;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.multipart.MultipartFile;
 
 /** D1 認領：表演者 / 場館與帳號綁定，場館認領要管理者審核。 */
 @RestController
@@ -57,6 +65,14 @@ public class ClaimController {
         return claims.registerVenue(me, req);
     }
 
+    @PostMapping(value = "/me/venues/{venueId}/proof", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "上傳場地方審核證明")
+    public VenueOut uploadVenueProof(@AuthenticationPrincipal AppUserDetails me,
+                                     @PathVariable int venueId,
+                                     @RequestParam("file") MultipartFile file) {
+        return claims.uploadVenueProof(me, venueId, file);
+    }
+
     @PostMapping("/venues/{venueId}/claim")
     @Operation(summary = "申請認領場館（爬蟲建立的場館，等管理者審核）")
     public VenueOut claimVenue(@AuthenticationPrincipal AppUserDetails me, @PathVariable int venueId) {
@@ -81,5 +97,21 @@ public class ClaimController {
     @Operation(summary = "駁回場館認領（管理者）")
     public VenueClaimOut reject(@PathVariable int venueId) {
         return claims.decide(venueId, false);
+    }
+
+    @GetMapping("/admin/venues/{venueId}/proof")
+    @Operation(summary = "管理者下載場館審核證明")
+    public ResponseEntity<Resource> venueProof(@PathVariable int venueId) {
+        java.nio.file.Path path = claims.venueProofPath(venueId);
+        String name = path.getFileName().toString();
+        String lower = name.toLowerCase();
+        MediaType mediaType = lower.endsWith(".pdf") ? MediaType.APPLICATION_PDF : MediaType.APPLICATION_OCTET_STREAM;
+        Resource resource = new FileSystemResource(path);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        "inline; filename*=UTF-8''" +
+                                java.net.URLEncoder.encode(name, StandardCharsets.UTF_8).replace("+", "%20"))
+                .contentType(mediaType)
+                .body(resource);
     }
 }

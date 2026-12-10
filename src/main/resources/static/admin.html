@@ -94,7 +94,9 @@
       const list = await api('/api/admin/venue-claims');
       $('claims').innerHTML = list.length ? list.map(c => `
         <li><span><strong>${esc(c.venue.name)}</strong>（${esc(c.venue.district)}）<br>
-              <span class="muted">申請人：${esc(c.owner_name)}　${esc(c.owner_email)}</span></span>
+              <span class="muted">申請人：${esc(c.owner_name)}　${esc(c.owner_email)}
+              <br>Email：${c.email_verified ? '已驗證' : '未驗證'}
+              ${c.proof_original_name ? `　證明：<a href="/api/admin/venues/${c.venue.id}/proof" target="_blank">${esc(c.proof_original_name)}</a>` : '　尚未上傳證明'}</span></span>
           <span class="actions">
             <button onclick="decide(${c.venue.id}, 'approve')">核准</button>
             <button class="secondary" onclick="decide(${c.venue.id}, 'reject')">駁回</button>
