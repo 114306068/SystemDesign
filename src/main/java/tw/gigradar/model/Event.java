@@ -1,6 +1,8 @@
 package tw.gigradar.model;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -47,7 +49,7 @@ public class Event {
     @Column(length = 50)
     private String genre;
 
-    @Lob
+    @JdbcTypeCode(SqlTypes.LONG32VARCHAR)
     private String description;
 
     /** 購票導回原售票網站 */
