@@ -291,7 +291,9 @@
       "background:#ffffff; border:1px solid #e5e7eb; border-radius:8px; padding:0.6rem 1rem; margin:0.9rem auto 1.15rem; max-width:1100px; font-size:0.86rem;";
 
     const displayName = me?.display_name || me?.name || me?.email || "";
-    const switchButtonsHtml = QUICK_ROLES.map((r) => {
+    // 一鍵切換會登入共用的 @demo.tw 示範帳號，只在示範帳號登入時提供，避免把自己註冊的帳號登出
+    const isDemoAccount = /@demo\.tw$/i.test(String(me?.email || "").trim());
+    const switchButtonsHtml = !isDemoAccount ? "" : QUICK_ROLES.map((r) => {
       const isCurrent = role === r.role;
       return `<button type="button" class="nav-role-switch-btn" data-role="${r.role}" style="padding:0.28rem 0.65rem; border-radius:6px; border:1px solid ${
         isCurrent ? "#111827" : "#d1d5db"
@@ -303,8 +305,7 @@
     bar.innerHTML = `
       <span>目前角色：<strong>${ROLE_LABELS[role] || role}</strong>${displayName ? `（${displayName}）` : ""}</span>
       <span style="display:flex; flex-wrap:wrap; gap:0.4rem; align-items:center;">
-        <span style="color:#6b7280; font-size:0.8rem;">切換角色：</span>
-        ${switchButtonsHtml}
+        ${switchButtonsHtml ? `<span style="color:#6b7280; font-size:0.8rem;">切換角色：</span>${switchButtonsHtml}` : ""}
         <button type="button" id="nav-logout-btn" style="padding:0.28rem 0.65rem; border-radius:6px; border:1px solid #fca5a5; background:#fef2f2; color:#b91c1c; font-size:0.8rem; cursor:pointer;">登出</button>
       </span>
     `;
@@ -313,7 +314,7 @@
     bar.querySelectorAll(".nav-role-switch-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         const target = QUICK_ROLES.find((r) => r.role === btn.dataset.role);
-        if (target) {
+        if (target && target.role !== role) {
           btn.disabled = true;
           btn.textContent = "切換中…";
           quickSwitchAccount(target);
