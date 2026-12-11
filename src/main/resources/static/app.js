@@ -50,7 +50,7 @@ const TXN_LABEL = { match_commission: '媒合抽成', merch_commission: '周邊�
 
 // 依角色多一個後台連結
 const DASHBOARD = {
-  performer: ['performer.html', '表演者後台'],
+  performer: ['performer.html?tab=events', '主辦方工作台'],
   venue: ['venue.html', '場地後台'],
   admin: ['admin.html', '管理後台'],
 };
@@ -133,6 +133,7 @@ async function payNow(txnId, success) {
   try {
     const t = await api(`/api/payments/${txnId}/mock-pay`, { method: 'POST', body: { success } });
     alert(t.payment_status === 'paid' ? `付款成功（${t.payment_ref}）` : '付款失敗（模擬），可以再試一次');
+    if (t.payment_status === 'paid') window.dispatchEvent(new Event('gr:notifications-changed'));
   } catch (e) {
     alert(e.message);
   }

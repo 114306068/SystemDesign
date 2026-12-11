@@ -56,15 +56,18 @@ public class BillingService {
     private final EventRepository events;
     private final UserRepository users;
     private final Guard guard;
+    private final NotifyService notifications;
 
     public BillingService(CommissionRuleRepository rules, TransactionRepository transactions,
-                          PromotionRepository promotions, EventRepository events, UserRepository users, Guard guard) {
+                          PromotionRepository promotions, EventRepository events, UserRepository users, Guard guard,
+                          NotifyService notifications) {
         this.rules = rules;
         this.transactions = transactions;
         this.promotions = promotions;
         this.events = events;
         this.users = users;
         this.guard = guard;
+        this.notifications = notifications;
     }
 
     /** 指定日期當下生效的抽成規則。 */
@@ -154,7 +157,10 @@ public class BillingService {
         if (success) {
             t.setPaymentStatus(PaymentStatus.paid);
             t.setPaidAt(LocalDateTime.now());
-            if (order != null) order.setStatus(OrderStatus.paid);
+            if (order != null) {
+                order.setStatus(OrderStatus.paid);
+                notifications.notifyOrderPaid(order);
+            }
         } else {
             t.setPaymentStatus(PaymentStatus.failed); // 失敗可以再付一次
         }

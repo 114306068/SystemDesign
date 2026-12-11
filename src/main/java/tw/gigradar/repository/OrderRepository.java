@@ -9,6 +9,7 @@ import tw.gigradar.model.enums.OrderStatus;
 
 public interface OrderRepository extends JpaRepository<Order, Integer> {
     List<Order> findByUserIdOrderByCreatedAtDescIdDesc(Integer userId);
+    List<Order> findByPerformerIdOrderByCreatedAtDescIdDesc(Integer performerId);
 
     /** 4.3 取貨清單：某場演出、某表演者的訂單。 */
     List<Order> findByEventIdAndPerformerIdAndStatusInOrderByIdAsc(Integer eventId, Integer performerId,

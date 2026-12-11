@@ -8,14 +8,22 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 import tw.gigradar.dto.MerchDtos.OrderCreate;
 import tw.gigradar.dto.MerchDtos.OrderOut;
 import tw.gigradar.dto.MerchDtos.PickupRequest;
 import tw.gigradar.dto.MerchDtos.ProductRequest;
+import tw.gigradar.dto.MerchDtos.ShippingStatusRequest;
+import tw.gigradar.dto.MerchSalesOut;
 import tw.gigradar.dto.ProductOut;
 import tw.gigradar.repository.ProductRepository;
 import tw.gigradar.security.AppUserDetails;
 import tw.gigradar.service.MerchService;
+import tw.gigradar.service.ProductImageStorageService;
+import org.springframework.core.io.Resource;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import java.io.IOException;
 
 /** 4.0 處理周邊預購（規則見 MerchService）。 */
 @RestController
@@ -25,10 +33,12 @@ public class MerchController {
 
     private final ProductRepository products;
     private final MerchService merch;
+    private final ProductImageStorageService productImages;
 
-    public MerchController(ProductRepository products, MerchService merch) {
+    public MerchController(ProductRepository products, MerchService merch, ProductImageStorageService productImages) {
         this.products = products;
         this.merch = merch;
+        this.productImages = productImages;
     }
 
     @GetMapping("/performers/{performerId}/products")
@@ -36,6 +46,23 @@ public class MerchController {
     @Operation(summary = "表演者上架中的商品（不用登入）")
     public List<ProductOut> products(@PathVariable int performerId) {
         return products.findByPerformerIdAndActiveTrueOrderByIdAsc(performerId).stream().map(ProductOut::from).toList();
+    }
+
+    @PostMapping(value = "/me/products/images", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "上傳自己的周邊商品照片")
+    public ProductImageUploadOut uploadProductImage(@AuthenticationPrincipal AppUserDetails me,
+                                                    @RequestParam("file") MultipartFile file) {
+        return new ProductImageUploadOut(productImages.store(me, file));
+    }
+
+    @GetMapping("/products/images/{fileName}")
+    @Operation(summary = "顯示公開商品照片")
+    public ResponseEntity<Resource> productImage(@PathVariable String fileName) throws IOException {
+        ProductImageStorageService.StoredImage image = productImages.load(fileName);
+        return ResponseEntity.ok()
+                .contentType(image.mediaType())
+                .header("X-Content-Type-Options", "nosniff")
+                .body(image.resource());
     }
 
     // ---------- 4.1 表演者 ----------
@@ -61,6 +88,12 @@ public class MerchController {
         return merch.myProducts(me);
     }
 
+    @GetMapping("/me/merch/sales")
+    @Operation(summary = "我的商品銷售概況（只包含目前表演者自己的商品與訂單）")
+    public MerchSalesOut mySales(@AuthenticationPrincipal AppUserDetails me) {
+        return merch.mySales(me);
+    }
+
     // ---------- 4.2 觀眾 ----------
 
     @PostMapping("/orders")
@@ -82,6 +115,13 @@ public class MerchController {
         return merch.cancelOrder(me, orderId);
     }
 
+    @PutMapping("/me/merch/orders/{orderId}/shipping-status")
+    @Operation(summary = "主辦方更新自己寄送訂單的模擬配送狀態")
+    public OrderOut shippingStatus(@AuthenticationPrincipal AppUserDetails me, @PathVariable int orderId,
+                                   @Valid @RequestBody ShippingStatusRequest req) {
+        return merch.updateShippingStatus(me, orderId, req);
+    }
+
     // ---------- 4.3 取貨（表演者） ----------
 
     @GetMapping("/events/{eventId}/pickup-list")
@@ -95,4 +135,6 @@ public class MerchController {
     public OrderOut pickup(@AuthenticationPrincipal AppUserDetails me, @Valid @RequestBody PickupRequest req) {
         return merch.pickup(me, req.pickupCode());
     }
+
+    public record ProductImageUploadOut(String url) {}
 }

@@ -20,14 +20,9 @@
     <div class="panels">
       <div>
         <section class="panel">
-          <h2>我的通知 <span id="unread" class="tag"></span></h2>
-          <ul id="notifications" class="list"></ul>
-        </section>
-
-        <section class="panel">
           <h2>我的周邊訂單</h2>
           <ul id="orders" class="list"></ul>
-          <p class="muted">付款後會出現取貨碼，演出當天出示給表演者核銷。<a href="merch.html">去預購 →</a></p>
+          <p class="muted">付款與配送狀態為模擬資訊，不會連接真實金流或物流服務。<a href="merch.html">去預購 →</a></p>
         </section>
 
         <section class="panel">
@@ -78,6 +73,7 @@
     </div>
   </main>
 
+  <script src="app.js"></script>
   <script src="nav.js"></script>
   <script>
     const $ = id => document.getElementById(id);
@@ -88,21 +84,62 @@
       await loadChoices();
       fillProfile(me);
       loadFollows();
-      loadNotifications();
       loadOrders();
     });
 
     // ---------- 我的周邊訂單（4.2）----------
     function reloadAll() { loadOrders(); } // 付款後 app.js 會呼叫
 
+    function orderBadge(order) {
+      if (order.fulfillment === 'shipping' && order.status === 'paid') {
+        const label = ({ preparing: '備貨中', shipped: '已寄出', delivered: '已送達' })[order.shipping_status] || '備貨中';
+        return `<span class="badge approved">已付款・${label}</span>`;
+      }
+      return badge(order.status, ORDER_LABEL);
+    }
+
+    function orderProgress(order) {
+      if (order.status === 'cancelled') {
+        return '<p class="order-cancelled">此訂單已取消</p>';
+      }
+      const shipping = order.fulfillment === 'shipping';
+      const steps = shipping
+        ? ['待付款', '備貨中', '已寄出', '已送達']
+        : ['待付款', '已付款・待取貨', '已取貨'];
+      const current = order.status === 'pending_payment' ? 0
+        : shipping ? ({ preparing: 1, shipped: 2, delivered: 3 })[order.shipping_status] ?? 1
+        : ({ paid: 1, picked_up: 2 })[order.status] ?? 0;
+      return `<ol class="order-progress">${steps.map((step, index) => `
+        <li class="${index < current ? 'complete' : index === current ? 'current' : ''}">
+          <span>${esc(step)}</span>
+        </li>`).join('')}</ol>`;
+    }
+
+    function storeProviderName(provider) {
+      return ({
+        seven_eleven: '7-ELEVEN',
+        family_mart: '全家 FamilyMart',
+        hi_life: '萊爾富 Hi-Life',
+        ok_mart: 'OK mart'
+      })[provider] || '';
+    }
+
     async function loadOrders() {
       const list = await api('/api/me/orders');
       $('orders').innerHTML = list.length ? list.map(o => `
-        <li><span>
-            <strong>#${o.id} ${esc(o.performer.name)}</strong> ${badge(o.status, ORDER_LABEL)}<br>
-            ${o.items.map(i => `${esc(i.name)} × ${i.quantity}`).join('、')}　共 NT$${money(o.total_amount)}<br>
-            <span class="muted">取貨：${o.event ? `${fmtDate(o.event.event_date)} ${esc(o.event.venue.name)}` : '—'}</span>
+        <li class="order-tracking-card"><span>
+            <strong>#${o.id} ${esc(o.performer.name)}</strong> ${orderBadge(o)}<br>
+            ${o.items.map(i => `${esc(i.name)}${i.option_name ? `（${esc(i.option_name)}）` : ''} × ${i.quantity}`).join('、')}<br>
+            <span class="muted">${
+              o.fulfillment === 'shipping'
+                ? `${o.delivery_method === 'home_delivery'
+                  ? `宅配｜${esc(o.shipping_address || '')}`
+                  : `超商取貨｜${esc(storeProviderName(o.store_provider))} ${esc(o.store_name || '')}${o.store_address ? `｜${esc(o.store_address)}` : ''}`}｜收件人 ${esc(o.recipient_name || '')} ${esc(o.recipient_phone || '')}｜運費 NT$${money(o.shipping_fee)}`
+                : `現場取貨：${o.event ? `${fmtDate(o.event.event_date)} ${esc(o.event.venue.name)}` : '—'}`
+            }</span><br>
+            <strong>訂單合計 NT$${money(o.total_amount)}</strong> <span class="muted">${fmtDateTime(o.created_at)}</span>
             ${o.pickup_code ? `<br>取貨碼 <span class="code">${esc(o.pickup_code)}</span>` : ''}
+            ${orderProgress(o)}
           </span>
           <span class="actions">
             ${o.status === 'pending_payment' ? paymentHtml(o.payment)
@@ -219,23 +256,6 @@
       }
     });
 
-    // ---------- 我的通知 ----------
-    async function loadNotifications() {
-      const list = await api('/api/me/notifications');
-      const unread = list.filter(n => !n.is_read).length;
-      $('unread').textContent = unread ? `${unread} 則未讀` : '';
-      $('notifications').innerHTML = list.length ? list.map(n => `
-        <li class="${n.is_read ? '' : 'unread'}">
-          <span>${esc(n.message)}<br><span class="muted">${n.created_at.replace('T', ' ').slice(0, 16)}</span></span>
-          ${n.is_read ? '' : `<button class="secondary" onclick="markRead(${n.id})">標為已讀</button>`}
-        </li>`).join('')
-        : '<li class="empty">目前沒有通知。追蹤的表演者、場館或風格有新演出時會出現在這裡。</li>';
-    }
-
-    async function markRead(id) {
-      await api(`/api/me/notifications/${id}/read`, { method: 'POST' });
-      loadNotifications();
-    }
   </script>
 </body>
 </html>

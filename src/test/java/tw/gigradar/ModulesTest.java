@@ -7,15 +7,21 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -139,6 +145,20 @@ class ModulesTest {
         JsonNode mine = send(newBand, "/api/me/performer", Map.of("performer_id", folk), status().isCreated());
         assertThat(mine.get("name").asText()).isEqualTo("小島民謠社");
         send(newBand, "/api/me/performer", Map.of("name", "第二團"), status().isConflict()); // 一個帳號一團
+    }
+
+    @Test
+    void performerUpdatesOwnPublicProfile() throws Exception {
+        JsonNode updated = call(band, put("/api/me/performer"),
+                Map.of("name", "霧島樂隊", "genre", "indie", "bio", "來自台北的樂團",
+                        "social_links", List.of("https://instagram.com/kirishima", "https://example.com")),
+                status().isOk());
+        assertThat(updated.get("bio").asText()).isEqualTo("來自台北的樂團");
+        assertThat(updated.get("social_links").get(0).asText()).isEqualTo("https://instagram.com/kirishima");
+        assertThat(updated.get("social_links").get(1).asText()).isEqualTo("https://example.com");
+        assertThat(fetch(null, "/api/performers").findValuesAsText("bio")).contains("來自台北的樂團");
+        call(audience, put("/api/me/performer"),
+                Map.of("name", "不屬於我的團", "social_links", List.of()), status().isForbidden());
     }
 
     private MockHttpSession registerPerformer(String email) throws Exception {
@@ -284,6 +304,8 @@ class ModulesTest {
         assertThat(list.findValuesAsText("pickup_code")).contains(code, "DEMO2345");
         call(audience, get("/api/events/" + eventId + "/pickup-list"), null, status().isForbidden());
         send(band, "/api/orders/pickup", Map.of("pickup_code", code.toLowerCase()), status().isOk());
+        assertThat(fetch(audience, "/api/me/notifications").findValuesAsText("message"))
+                .contains("周邊訂單 #" + myOrder.get("id").asInt() + " 已完成現場取貨。");
         send(band, "/api/orders/pickup", Map.of("pickup_code", code), status().isConflict());
         send(band, "/api/orders/pickup", Map.of("pickup_code", "NOPE0000"), status().isNotFound());
     }
@@ -358,6 +380,121 @@ class ModulesTest {
         // 發布者的表演者資料會掛在演出上，觀眾預購周邊時就能選這場取貨
         assertThat(fetch(null, "/api/performers/" + kirishima + "/events").findValuesAsText("id"))
                 .contains(created.get("id").asText());
+
+    }
+
+    @Test
+    void performerSalesStayScoped() throws Exception {
+        JsonNode sales = fetch(band, "/api/me/merch/sales");
+        assertThat(sales.get("items_sold").asInt()).isEqualTo(2);
+        assertThat(sales.get("gross_sales").asInt()).isEqualTo(1050);
+        assertThat(sales.findValuesAsText("name")).doesNotContain("藍調三重奏 帆布袋");
+        call(audience, get("/api/me/merch/sales"), null, status().isForbidden());
+    }
+
+    @Test
+    void performerCanUploadAndServeProductImage() throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "png", bytes);
+        MockMultipartFile image = new MockMultipartFile(
+                "file", "product.png", MediaType.IMAGE_PNG_VALUE, bytes.toByteArray());
+
+        call(audience, multipart("/api/me/products/images").file(image), null, status().isForbidden());
+        String upload = mvc.perform(multipart("/api/me/products/images").file(image).session(band).with(csrf()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String url = json.readTree(upload).get("url").asText();
+        Path stored = Path.of("uploads", "product-images", url.substring(url.lastIndexOf('/') + 1));
+        try {
+            assertThat(url).matches("/api/products/images/[0-9a-f-]+\\.png");
+            mvc.perform(get(url))
+                    .andExpect(status().isOk())
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                            .contentType(MediaType.IMAGE_PNG));
+        } finally {
+            Files.deleteIfExists(stored);
+        }
+    }
+
+    @Test
+    void productOptionsImagesAndShippingOrder() throws Exception {
+        int kirishima = idOf(fetch(null, "/api/performers"), "/name", "霧島樂隊");
+        JsonNode created = send(band, "/api/performers/" + kirishima + "/products", Map.of(
+                "name", "多規格巡演上衣",
+                "description", "尺寸與顏色可選",
+                "price", 300,
+                "stock", 6,
+                "image_urls", List.of("https://example.com/shirt-front.jpg", "https://example.com/shirt-back.jpg"),
+                "options", List.of(
+                        Map.of("name", "S / 黑色", "price", 300, "stock", 2),
+                        Map.of("name", "M / 白色", "price", 350, "stock", 4))),
+                status().isCreated());
+        assertThat(created.get("price").asInt()).isEqualTo(300);
+        assertThat(created.get("stock").asInt()).isEqualTo(6);
+        assertThat(created.get("image_urls").get(0).asText()).isEqualTo("https://example.com/shirt-front.jpg");
+        assertThat(created.get("image_urls").get(1).asText()).isEqualTo("https://example.com/shirt-back.jpg");
+        JsonNode firstOption = created.get("options").get(0);
+
+        JsonNode order = send(audience, "/api/orders", Map.of(
+                "fulfillment", "shipping",
+                "delivery_method", "convenience_store",
+                "recipient_name", "小明",
+                "recipient_phone", "0912345678",
+                "store_provider", "family_mart",
+                "store_name", "台北示範店",
+                "items", List.of(Map.of("product_id", created.get("id").asInt(),
+                        "option_id", firstOption.get("id").asInt(), "quantity", 1))),
+                status().isCreated());
+        assertThat(order.get("event").isNull()).isTrue();
+        assertThat(order.get("fulfillment").asText()).isEqualTo("shipping");
+        assertThat(order.get("shipping_fee").asInt()).isEqualTo(60);
+        assertThat(order.get("total_amount").asInt()).isEqualTo(360);
+        assertThat(order.at("/items/0/option_name").asText()).isEqualTo("S / 黑色");
+        assertThat(order.get("store_provider").asText()).isEqualTo("family_mart");
+        assertThat(order.get("store_name").asText()).isEqualTo("台北示範店");
+        assertThat(order.get("store_address").isNull()).isTrue();
+        assertThat(fetch(audience, "/api/me/orders").findValuesAsText("store_provider")).contains("family_mart");
+        String orderCreatedMessage = "周邊訂單 #" + order.get("id").asInt() + " 已成功建立，請完成模擬付款。";
+        assertThat(fetch(audience, "/api/me/notifications").findValuesAsText("message"))
+                .contains(orderCreatedMessage);
+        assertThat(fetch(band, "/api/me/notifications").findValuesAsText("message"))
+                .contains("收到新的周邊訂單 #" + order.get("id").asInt() + "，請至周邊管理查看。");
+
+        JsonNode homeDelivery = send(audience, "/api/orders", Map.of(
+                "fulfillment", "shipping",
+                "delivery_method", "home_delivery",
+                "recipient_name", "小華",
+                "recipient_phone", "0912345678",
+                "shipping_address", "台北市大安區測試路 2 號",
+                "items", List.of(Map.of("product_id", created.get("id").asInt(),
+                        "option_id", created.get("options").get(1).get("id").asInt(), "quantity", 1))),
+                status().isCreated());
+        assertThat(homeDelivery.get("shipping_fee").asInt()).isEqualTo(80);
+        assertThat(homeDelivery.get("total_amount").asInt()).isEqualTo(430);
+        assertThat(homeDelivery.get("shipping_address").asText()).isEqualTo("台北市大安區測試路 2 號");
+
+        call(band, put("/api/me/merch/orders/" + order.get("id").asInt() + "/shipping-status"),
+                Map.of("status", "delivered"), status().isConflict());
+        int txnId = order.at("/payment/id").asInt();
+        send(audience, "/api/payments/" + txnId + "/mock-pay", Map.of("success", true), status().isOk());
+        assertThat(fetch(audience, "/api/me/notifications").findValuesAsText("message"))
+                .contains("周邊訂單 #" + order.get("id").asInt() + " 已完成付款。");
+        assertThat(fetch(band, "/api/me/notifications").findValuesAsText("message"))
+                .contains("周邊訂單 #" + order.get("id").asInt() + " 已付款，可以開始備貨。");
+        JsonNode shipping = call(band, put("/api/me/merch/orders/" + order.get("id").asInt() + "/shipping-status"),
+                Map.of("status", "shipped"), status().isOk());
+        assertThat(shipping.get("shipping_status").asText()).isEqualTo("shipped");
+        assertThat(fetch(audience, "/api/me/notifications").findValuesAsText("message"))
+                .contains("周邊訂單 #" + order.get("id").asInt() + " 已寄出。");
+        assertThat(fetch(band, "/api/me/merch/sales").at("/recent_orders").findValuesAsText("recipient_name"))
+                .contains("小明", "小華");
+        call(band, put("/api/me/merch/orders/" + order.get("id").asInt() + "/shipping-status"),
+                Map.of("status", "delivered"), status().isOk());
+        assertThat(fetch(audience, "/api/me/notifications").findValuesAsText("message"))
+                .contains("周邊訂單 #" + order.get("id").asInt() + " 已送達，請確認收件。");
+        call(audience, put("/api/me/merch/orders/" + order.get("id").asInt() + "/shipping-status"),
+                Map.of("status", "delivered"), status().isForbidden());
+
     }
 
     // ---------- 5.0 抽成、曝光、報表 ----------

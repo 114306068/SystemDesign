@@ -30,13 +30,24 @@ public class OrderItem {
     @Column(nullable = false, precision = 10, scale = 0)
     private BigDecimal unitPrice;
 
+    @Column(length = 120)
+    private String optionName;
+
+    private Integer productOptionId;
+
     protected OrderItem() {}
 
     public OrderItem(Order order, Product product, int quantity, BigDecimal unitPrice) {
+        this(order, product, quantity, unitPrice, null, null);
+    }
+
+    public OrderItem(Order order, Product product, int quantity, BigDecimal unitPrice, String optionName, Integer productOptionId) {
         this.order = order;
         this.product = product;
         this.quantity = quantity;
         this.unitPrice = unitPrice;
+        this.optionName = optionName;
+        this.productOptionId = productOptionId;
     }
 
     public Integer getId() { return id; }
@@ -44,4 +55,6 @@ public class OrderItem {
     public Product getProduct() { return product; }
     public int getQuantity() { return quantity; }
     public BigDecimal getUnitPrice() { return unitPrice; }
+    public String getOptionName() { return optionName; }
+    public Integer getProductOptionId() { return productOptionId; }
 }

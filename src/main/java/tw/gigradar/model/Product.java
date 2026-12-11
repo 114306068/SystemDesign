@@ -3,6 +3,8 @@ package tw.gigradar.model;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import org.hibernate.annotations.CreationTimestamp;
 
 /** D6 周邊商品。 */
@@ -33,6 +35,16 @@ public class Product {
     @Column(length = 500)
     private String imageUrl;
 
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "product_images", joinColumns = @JoinColumn(name = "product_id"))
+    @OrderColumn(name = "image_order")
+    @Column(name = "image_url", nullable = false, length = 500)
+    private List<String> imageUrls = new ArrayList<>();
+
+    @OneToMany(mappedBy = "product", cascade = CascadeType.ALL)
+    @OrderBy("id ASC")
+    private List<ProductOption> options = new ArrayList<>();
+
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
 
@@ -61,6 +73,8 @@ public class Product {
     public void setStock(int stock) { this.stock = stock; }
     public String getImageUrl() { return imageUrl; }
     public void setImageUrl(String imageUrl) { this.imageUrl = imageUrl; }
+    public List<String> getImageUrls() { return imageUrls; }
+    public List<ProductOption> getOptions() { return options; }
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }
     public LocalDateTime getCreatedAt() { return createdAt; }

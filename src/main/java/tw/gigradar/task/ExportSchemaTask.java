@@ -30,7 +30,7 @@ public class ExportSchemaTask implements CommandLineRunner {
     @Override
     public void run(String... args) throws IOException {
         String ddl = Files.readString(OUT, StandardCharsets.UTF_8);
-        Files.writeString(OUT, HEADER + ddl, StandardCharsets.UTF_8);
+        Files.writeString(OUT, HEADER + ddl.replaceAll("(?m)[\\t ]+$", ""), StandardCharsets.UTF_8);
         long tables = ddl.lines().filter(l -> l.strip().startsWith("create table")).count();
         System.out.println("wrote " + OUT + " (" + tables + " tables)");
     }
