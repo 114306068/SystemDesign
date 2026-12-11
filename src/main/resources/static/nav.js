@@ -217,6 +217,8 @@
   // 主辦方在 performer.html 依上方橫欄分頁切換顯示區塊（演出資訊發布 vs 周邊預購後台）
   if (role === "performer" && currentFile === "performer.html") {
     const applyPerformerTabView = () => {
+      // performer.html 已經用 #tab-events-view / #tab-merch-view 自己切換分頁，不用再依標題猜
+      if (document.getElementById("tab-merch-view")) return;
       const panels = Array.from(document.querySelectorAll("main .panel, main section"));
       if (panels.length < 2) return;
 

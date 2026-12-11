@@ -7,6 +7,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -26,7 +27,9 @@ public final class MerchDtos {
             @Size(max = 2000, message = "說明最多 2000 字") String description,
             @NotNull(message = "請輸入價格") @DecimalMin(value = "1", message = "價格至少 1 元") BigDecimal price,
             @NotNull(message = "請輸入庫存") @Min(value = 0, message = "庫存不能是負數") Integer stock,
-            @Size(max = 500) String imageUrl,
+            @Size(max = 500, message = "圖片網址最多 500 字")
+            @Pattern(regexp = "^\\s*(https?://\\S+)?\\s*$", message = "圖片網址要用 http:// 或 https:// 開頭")
+            String imageUrl,
             Boolean active) {}
 
     public record OrderItemRequest(

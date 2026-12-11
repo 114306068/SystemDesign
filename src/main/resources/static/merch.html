@@ -44,14 +44,96 @@
 
   <script src="nav.js"></script>
   <script>
+    // ---- 這頁用到的小工具（nav.js 會重畫導覽列，所以不載入 app.js，避免連結重複） ----
+    const PAY_LABEL = { pending: '待付款', paid: '已付款', failed: '付款失敗' };
+    const WEEK = '日一二三四五六';
+    const money = n => Number(n).toLocaleString('zh-TW');
+    const emptyLi = text => `<li class="empty">${text}</li>`;
+    const isHttpUrl = u => /^https?:\/\/\S+$/i.test(String(u || '').trim());
+    const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => HTML_ESCAPES[c]);
+    }
+
+    function fmtDate(iso) {
+      const d = new Date(iso + 'T00:00:00');
+      return `${d.getMonth() + 1}/${d.getDate()}（${WEEK[d.getDay()]}）`;
+    }
+
+    function csrfToken() {
+      const m = document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/);
+      return m ? decodeURIComponent(m[1]) : null;
+    }
+
+    async function api(path, { method = 'GET', body } = {}) {
+      const headers = {};
+      if (body !== undefined) headers['Content-Type'] = 'application/json';
+      if (method !== 'GET') {
+        if (!csrfToken()) await fetch('/api/health?t=' + Date.now(), { credentials: 'same-origin' }).catch(() => {});
+        const token = csrfToken();
+        if (token) headers['X-XSRF-TOKEN'] = token;
+      }
+      const res = await fetch(path, {
+        method, headers, credentials: 'same-origin', cache: 'no-store',
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      if (res.status === 204) return null;
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        const err = new Error(data?.detail || `錯誤 ${res.status}`);
+        err.status = res.status;
+        throw err;
+      }
+      return data;
+    }
+
+    const meReady = api('/api/me').catch(() => null);
+
+    function showMsg(el, text, ok = false) {
+      el.textContent = text;
+      el.className = ok ? 'msg ok' : 'msg error';
+    }
+
+    function badge(status, labels) {
+      return `<span class="badge ${esc(status)}">${esc(labels[status] ?? status)}</span>`;
+    }
+
+    function paymentHtml(p) {
+      if (!p) return '';
+      if (p.payment_status === 'paid') {
+        return `<span class="muted">${badge('paid', PAY_LABEL)} NT$${money(p.gross_amount)}（${esc(p.payment_ref)}）</span>`;
+      }
+      return `<span>${p.payment_status === 'failed' ? badge('failed', PAY_LABEL) + ' ' : ''}
+        <button onclick="payNow(${p.id}, true)">付款 NT$${money(p.gross_amount)}</button>
+        <button class="secondary" onclick="payNow(${p.id}, false)" title="模擬金流回傳失敗">模擬失敗</button></span>`;
+    }
+
+    async function payNow(txnId, success) {
+      try {
+        const t = await api(`/api/payments/${txnId}/mock-pay`, { method: 'POST', body: { success } });
+        alert(t.payment_status === 'paid' ? `付款成功（${t.payment_ref}）` : '付款失敗（模擬），可以再試一次');
+      } catch (e) {
+        alert(e.message);
+      }
+      if (typeof reloadAll === 'function') reloadAll();
+    }
+
+    // ---- 周邊預購 ----
     const $ = id => document.getElementById(id);
     let products = [];
 
     async function init() {
-      const performers = await api('/api/performers?has_products=true');
+      const performers = await api('/api/performers?has_products=true').catch(() => []);
+      if (!performers.length) {
+        $('pick').performer.add(new Option('目前還沒有表演者上架周邊', ''));
+        $('products').innerHTML = emptyLi('目前還沒有表演者上架周邊商品');
+        $('order').querySelector('button').disabled = true;
+        return;
+      }
       for (const p of performers) $('pick').performer.add(new Option(p.name, p.id));
       const wanted = new URLSearchParams(location.search).get('performer');
-      if (wanted) $('pick').performer.value = wanted;
+      if (wanted && performers.some(p => String(p.id) === wanted)) $('pick').performer.value = wanted;
       loadPerformer();
     }
 
@@ -61,9 +143,11 @@
         api(`/api/performers/${id}/products`), api(`/api/performers/${id}/events`)]);
       products = list;
       $('products').innerHTML = list.length ? list.map(p => `
-        <li><span><strong>${esc(p.name)}</strong> NT$${money(p.price)}<br>
-              <span class="muted">${esc(p.description ?? '')} 剩 ${p.stock} 件</span></span>
-            <input class="qty" type="number" min="0" max="${Math.min(20, p.stock)}" value="0"
+        <li class="product-row">
+            ${isHttpUrl(p.image_url) ? `<img class="product-thumb" src="${esc(p.image_url)}" alt="">` : '<span class="product-thumb placeholder">無圖</span>'}
+            <span style="flex:1; min-width:0;"><strong>${esc(p.name)}</strong> NT$${money(p.price)}<br>
+              <span class="muted">${esc(p.description ?? '')}${p.description ? '｜' : ''}${p.stock ? `剩 ${p.stock} 件` : '已售完'}</span></span>
+            <input class="qty" type="number" min="0" max="${Math.min(20, p.stock)}" value="0" style="width:4.5rem;"
                    data-id="${p.id}" ${p.stock ? '' : 'disabled'} oninput="updateTotal()"></li>`).join('')
         : emptyLi('這組表演者還沒有上架商品');
       const sel = $('order').event_id;

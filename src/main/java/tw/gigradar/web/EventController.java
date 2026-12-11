@@ -28,6 +28,7 @@ import tw.gigradar.model.Event;
 import tw.gigradar.model.Venue;
 import tw.gigradar.model.enums.EventSource;
 import tw.gigradar.repository.EventRepository;
+import tw.gigradar.repository.PerformerRepository;
 import tw.gigradar.repository.VenueRepository;
 import tw.gigradar.security.AppUserDetails;
 import tw.gigradar.service.BillingService;
@@ -41,11 +42,14 @@ public class EventController {
     private final EventRepository events;
     private final VenueRepository venues;
     private final BillingService billing;
+    private final PerformerRepository performers;
 
-    public EventController(EventRepository events, VenueRepository venues, BillingService billing) {
+    public EventController(EventRepository events, VenueRepository venues, BillingService billing,
+                           PerformerRepository performers) {
         this.events = events;
         this.venues = venues;
         this.billing = billing;
+        this.performers = performers;
     }
 
     public record EventCreate(
@@ -134,6 +138,8 @@ public class EventController {
         if (req.ticketUrl() != null && !req.ticketUrl().isBlank()) {
             event.setTicketUrl(req.ticketUrl().trim());
         }
+        // 發布者有表演者資料就掛上去：觀眾預購周邊時，取貨場次要是這組表演者的演出
+        performers.findByUserId(me.getId()).ifPresent(p -> event.getPerformers().add(p));
 
         try {
             return EventOut.from(events.saveAndFlush(event));

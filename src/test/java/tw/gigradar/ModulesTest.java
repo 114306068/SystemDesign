@@ -331,6 +331,33 @@ class ModulesTest {
                 Map.of("name", "簽名海報", "price", 300, "stock", 10, "active", false), status().isOk());
         assertThat(fetch(null, "/api/performers/" + kirishima + "/products").findValuesAsText("name")).doesNotContain("簽名海報");
         assertThat(fetch(band, "/api/me/products").findValuesAsText("name")).contains("簽名海報");
+
+        // 重新上架後公開列表又看得到
+        call(band, put("/api/products/" + created.get("id").asInt()),
+                Map.of("name", "簽名海報", "price", 300, "stock", 10, "active", true), status().isOk());
+        assertThat(fetch(null, "/api/performers/" + kirishima + "/products").findValuesAsText("name")).contains("簽名海報");
+
+        // 圖片網址只接受 http(s)，避免在頁面上被當成程式執行
+        send(band, "/api/performers/" + kirishima + "/products",
+                Map.of("name", "貼紙", "price", 50, "stock", 5, "image_url", "javascript:alert(1)"), status().isBadRequest());
+        JsonNode withImage = send(band, "/api/performers/" + kirishima + "/products",
+                Map.of("name", "貼紙", "price", 50, "stock", 5, "image_url", "https://example.com/sticker.png"),
+                status().isCreated());
+        assertThat(withImage.get("image_url").asText()).isEqualTo("https://example.com/sticker.png");
+    }
+
+    @Test
+    void publishedEventBecomesPickupOptionForOwnPerformer() throws Exception {
+        int kirishima = idOf(fetch(null, "/api/performers"), "/name", "霧島樂隊");
+        int venueId = fetch(null, "/api/venues").get(0).get("id").asInt();
+        String date = LocalDate.now().plusDays(45).toString();
+        JsonNode created = send(band, "/api/events",
+                Map.of("title", "霧島樂隊 預購取貨測試場", "venue_id", venueId, "event_date", date, "start_time", "19:45"),
+                status().isCreated());
+
+        // 發布者的表演者資料會掛在演出上，觀眾預購周邊時就能選這場取貨
+        assertThat(fetch(null, "/api/performers/" + kirishima + "/events").findValuesAsText("id"))
+                .contains(created.get("id").asText());
     }
 
     // ---------- 5.0 抽成、曝光、報表 ----------
