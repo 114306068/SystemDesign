@@ -13,3 +13,5 @@ venv/
 target/
 data/
 *.iml
+.env.cloud
+logs/
