@@ -33,7 +33,7 @@ public class User {
     private String displayName;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(nullable = true)
     private UserRole role = UserRole.audience;
 
     /** 這個帳號擁有的所有身分。舊資料可能是空的，getRoles() 會把目前的 role 算進去。 */

@@ -144,7 +144,9 @@
 
         msg.className = "msg ok";
         msg.textContent = "登入成功，正在前往專屬頁面…";
-        location.href = redirectOverride || ROLE_HOME[role] || "index.html";
+        const nextPage = new URLSearchParams(location.search).get("next");
+        const safeNext = role === "audience" && nextPage === "merch" ? "merch.html" : null;
+        location.href = redirectOverride || safeNext || ROLE_HOME[role] || "index.html";
       } catch (err) {
         msg.className = "msg error";
         msg.textContent = "連線錯誤：" + err.message;

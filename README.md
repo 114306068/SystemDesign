@@ -47,8 +47,8 @@ macOS / Linux 把 `.\mvnw` 換成 `./mvnw`、`copy` 換成 `cp`。
 
   | 帳號 | 角色 | 可以示範 |
   |---|---|---|
-  | `audience@demo.tw` | 觀眾 | 我的帳號：通知、追蹤、個人資料、周邊訂單（已有一筆付款完成，取貨碼 `DEMO2345`）；周邊預購 |
-  | `band@demo.tw` | 表演者（霧島樂隊） | 表演者後台：檔期申請與付場租、上架商品、取貨核銷、付費曝光 |
+  | `audience@demo.tw` | 觀眾 | 共用導覽列通知、追蹤、個人資料、周邊訂單（已有一筆付款完成，取貨碼 `DEMO2345`）；現場取貨或模擬寄送 |
+  | `band@demo.tw` | 表演者（霧島樂隊） | 主辦方工作台：演出、主辦方資料、周邊商品與訂單、取貨核銷、模擬配送 |
   | `venue@demo.tw` | 場地方（北岸 Live House） | 場地後台：上架空檔、確認 / 婉拒申請（已有一筆霧島的申請等確認） |
   | `venue2@demo.tw` | 場地方（公館地下室，審核中） | 認領還沒通過，不能上架空檔 → 管理者核准後就可以 |
   | `admin@demo.tw` | 平台管理者 | 管理後台：場館認領審核、抽成規則、月營運報表 |
@@ -72,7 +72,7 @@ src/main/java/tw/gigradar/
   web/
     EventController          2.1 查詢演出                    ✅
     AuthController           註冊 / 登入（登出由 SecurityConfig 處理）✅
-    MeController             我的帳號：個人資料、改密碼、2.2 追蹤、2.3 通知 ✅
+    MeController             個人資料、改密碼、2.2 追蹤、跨身分通知 ✅
     ClaimController          表演者 / 場館認領、管理者審核    ✅
     MatchingController       3.0 檔期與媒合（3.1–3.5）        ✅
     MerchController          4.0 周邊預購（4.1–4.3）          ✅
@@ -85,10 +85,10 @@ src/main/java/tw/gigradar/
     FollowService            2.2 追蹤 / 取消、2.3 我的通知、標為已讀
     ClaimService             認領表演者 / 場館、管理者審核
     MatchingService          3.1 上架空檔、3.3 申請、3.4 確認、3.5 建立演出並通知
-    MerchService             4.1 上架商品、4.2 預購（扣庫存、取貨碼）、4.3 取貨清單與核銷
+    MerchService             商品規格與圖片、現場取貨／模擬寄送、訂單與配送狀態
     Guard                    角色與擁有權檢查（這個人能不能動這筆資料）
     DedupService             1.3 去重（日期＋場館＋開演時間）與別名比對
-    NotifyService            2.3 新演出通知
+    NotifyService            新演出、周邊下單、付款、配送與取貨通知
     BillingService           5.1 抽成、5.2 付費曝光、5.3 模擬金流、5.4 月報表
     NameNormalizer           名稱正規化（全半形、大小寫、空白）
     PasswordHasher           密碼雜湊（PBKDF2）
@@ -100,8 +100,8 @@ src/main/java/tw/gigradar/
 src/main/resources/
   application.properties     設定（資料庫帳密從 .env 讀）
   application-*.properties   各工作（seed / crawl / export-schema）專用設定
-  static/                    前端：index（演出）、slots（空檔）、merch（周邊預購）、login、account（我的帳號）、
-                             performer / venue / admin（三種後台）、app.js、style.css
+  static/                    前端：index（演出）、slots（空檔）、merch（周邊商店）、login、account（我的帳號）、
+                             performer（主辦方工作台）、performer-profile（主辦方資料）、venue / admin、app.js、style.css
   crawler/sample_events.json 範例爬蟲資料
 src/test/java/               JUnit 測試
 db/schema.sql                MySQL DDL（自動產生，交 ERD 作業可附）
@@ -115,7 +115,7 @@ docs/ERD.md                  ERD（Mermaid，GitHub 上直接顯示圖）與設�
 1. 改 `model/` 裡的 class
 2. `.\mvnw spring-boot:run "-Dspring-boot.run.arguments=export-schema"` 更新 `db/schema.sql`
 3. 同步更新 `docs/ERD.md`
-4. 開發階段直接跑 `seed` 重建（還沒有正式資料，不需要 migration）
+4. 開發階段可直接跑 `seed` 重建；舊資料庫的周邊通知結構會在啟動時自動相容。
 
 ## 新增爬蟲來源（期中後第 2 週 PoC）
 
@@ -127,12 +127,13 @@ docs/ERD.md                  ERD（Mermaid，GitHub 上直接顯示圖）與設�
 
 ## 下一步（雛型開發 I）
 
-核心流程：**空檔上架 → 媒合 → 演出上架 → 通知追蹤者 → 周邊取貨**
+核心流程：**空檔上架 → 媒合 → 演出上架 → 通知追蹤者 → 周邊現場取貨或模擬寄送**
 
 - [x] 登入 / 註冊、個人資料
 - [x] 3.1 / 3.3 / 3.4 / 3.5 媒合流程（成交時建立 Event 並呼叫 `NotifyService.notifyFollowers`）
-- [x] 2.2 新增 / 取消追蹤、2.3 我的通知
-- [x] 4.1–4.3 周邊上架、預購、取貨憑證與取貨清單
+- [x] 2.2 新增 / 取消追蹤、2.3 新演出通知；周邊訂單／付款／到貨通知集中在共用導覽列鈴鐺
+- [x] 周邊相簿圖片上傳、尺寸／顏色價格規格、選規格與數量預購、現場取貨或模擬宅配／超商配送及訂單追蹤
+- 商品相片會保存在 `uploads/product-images`；部署時可用 `PRODUCT_IMAGES_DIR` 指定持久化磁碟路徑。
 - [x] 5.1 成交時寫入 transactions 抽成；5.2 付費曝光；5.3 模擬付款；5.4 月報表
 - [x] 場館認領與管理者審核
 - [ ] 第一個真實爬蟲來源 PoC

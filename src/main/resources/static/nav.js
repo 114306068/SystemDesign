@@ -2,7 +2,7 @@
  * Gig Radar 角色動態橫欄與頁面分流控制器（對齊 GET /api/me 與 Spring Security CSRF）
  * - 未登入：登入、註冊（login.html / register.html）
  * - 觀眾：演出資訊、周邊預購、我的帳號
- * - 主辦方：演出資訊發布、場地租借、周邊預購後台
+ * - 主辦方：演出資訊發布、主辦方資料、場地租借、周邊管理
  * - 場地方：場地租借後台
  */
 
@@ -80,6 +80,109 @@
         background: #ffffff;
         color: #111827;
         font-weight: 700;
+      }
+      .gr-notifications {
+        position: relative;
+      }
+      .gr-notification-toggle {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 40px;
+        min-height: 38px;
+        padding: 0.35rem 0.55rem;
+        border: 1px solid rgba(255,255,255,0.28);
+        border-radius: 8px;
+        background: transparent;
+        color: #ffffff;
+        cursor: pointer;
+      }
+      .gr-notification-toggle:hover,
+      .gr-notification-toggle[aria-expanded="true"] {
+        background: rgba(255,255,255,0.12);
+      }
+      .gr-notification-count {
+        position: absolute;
+        top: -0.35rem;
+        right: -0.35rem;
+        min-width: 1.15rem;
+        padding: 0.08rem 0.25rem;
+        border-radius: 999px;
+        background: #dc2626;
+        color: #ffffff;
+        font-size: 0.68rem;
+        font-weight: 700;
+        line-height: 1.25rem;
+        text-align: center;
+      }
+      .gr-notification-count[hidden],
+      .gr-notification-panel[hidden] {
+        display: none;
+      }
+      .gr-notification-panel {
+        position: absolute;
+        z-index: 20;
+        top: calc(100% + 0.55rem);
+        right: 0;
+        width: min(360px, calc(100vw - 2rem));
+        max-height: min(440px, calc(100vh - 7rem));
+        overflow: auto;
+        padding: 0.85rem;
+        border: 1px solid #e5e7eb;
+        border-radius: 10px;
+        background: #ffffff;
+        color: #111827;
+        box-shadow: 0 12px 30px rgba(17,24,39,0.2);
+      }
+      .gr-notification-heading {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 0.55rem;
+      }
+      .gr-notification-list {
+        display: grid;
+        gap: 0.5rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .gr-notification-item {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 0.65rem;
+        padding: 0.65rem;
+        border-radius: 8px;
+        background: #f9fafb;
+        font-size: 0.86rem;
+      }
+      .gr-notification-item.unread {
+        background: #eff6ff;
+      }
+      .gr-notification-item time {
+        display: block;
+        margin-top: 0.2rem;
+        color: #6b7280;
+        font-size: 0.75rem;
+      }
+      .gr-notification-read {
+        flex: 0 0 auto;
+        padding: 0.25rem 0.4rem;
+        font-size: 0.75rem;
+      }
+      .gr-notification-status {
+        margin: 0.4rem 0;
+        color: #6b7280;
+        font-size: 0.82rem;
+      }
+      @media (max-width: 520px) {
+        .gr-notification-panel {
+          position: fixed;
+          top: 4.5rem;
+          right: 0.75rem;
+        }
       }
     `;
     document.head.appendChild(style);
@@ -159,9 +262,9 @@
   };
 
   const ALLOWED_PAGES = {
-    guest: ["login.html", "register.html"],
+    guest: ["login.html", "register.html", "merch.html"],
     audience: ["index.html", "merch.html", "account.html"],
-    performer: ["performer.html", "slots.html"],
+    performer: ["performer.html", "performer-profile.html", "slots.html"],
     venue: ["venue.html"],
     admin: ["admin.html", "performer.html", "slots.html", "venue.html", "index.html", "merch.html", "account.html"]
   };
@@ -176,6 +279,7 @@
   // 各角色專屬上方橫欄選單
   const menus = {
     guest: [
+      { href: "merch.html", label: "周邊預購" },
       { href: "login.html", label: "登入" },
       { href: "register.html", label: "註冊" }
     ],
@@ -186,8 +290,9 @@
     ],
     performer: [
       { href: "performer.html?tab=events", label: "演出資訊發布" },
+      { href: "performer-profile.html", label: "主辦方資料" },
       { href: "slots.html", label: "場地租借" },
-      { href: "performer.html?tab=merch", label: "周邊預購後台" }
+      { href: "performer.html?tab=merch", label: "周邊管理" }
     ],
     venue: [
       { href: "venue.html", label: "場地租借後台" }
@@ -214,7 +319,132 @@
     })
     .join("");
 
-  // 主辦方在 performer.html 依上方橫欄分頁切換顯示區塊（演出資訊發布 vs 周邊預購後台）
+  if (me) {
+    const root = document.createElement("div");
+    root.className = "gr-notifications";
+    root.innerHTML = `
+      <button type="button" class="gr-notification-toggle" id="gr-notification-toggle"
+        aria-label="通知" aria-expanded="false" aria-controls="gr-notification-panel" title="通知">
+        <span aria-hidden="true">🔔</span>
+        <span class="gr-notification-count" id="gr-notification-count" hidden></span>
+      </button>
+      <section class="gr-notification-panel" id="gr-notification-panel" aria-label="通知" hidden>
+        <div class="gr-notification-heading"><strong>通知</strong><span id="gr-notification-total" class="muted"></span></div>
+        <p id="gr-notification-status" class="gr-notification-status" role="status"></p>
+        <ul id="gr-notification-list" class="gr-notification-list"></ul>
+      </section>
+    `;
+    nav.appendChild(root);
+
+    const toggle = root.querySelector("#gr-notification-toggle");
+    const panel = root.querySelector("#gr-notification-panel");
+    const count = root.querySelector("#gr-notification-count");
+    const total = root.querySelector("#gr-notification-total");
+    const status = root.querySelector("#gr-notification-status");
+    const list = root.querySelector("#gr-notification-list");
+
+    function setUnreadCount(value) {
+      count.textContent = value > 99 ? "99+" : String(value);
+      count.hidden = value === 0;
+      toggle.setAttribute("aria-label", value ? `通知，${value} 則未讀` : "通知");
+    }
+
+    async function getNotifications(unreadOnly = false) {
+      const url = unreadOnly ? "/api/me/notifications?unread_only=true" : "/api/me/notifications";
+      const response = await fetch(url, { credentials: "same-origin", cache: "no-store" });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.detail || `載入通知失敗（${response.status}）`);
+      return data;
+    }
+
+    async function refreshUnreadCount() {
+      try {
+        const unread = await getNotifications(true);
+        setUnreadCount(unread.length);
+        if (!panel.hidden) await loadNotificationList();
+      } catch (error) {
+        console.error(error);
+        status.textContent = error.message;
+      }
+    }
+
+    async function loadNotificationList() {
+      status.textContent = "正在載入通知…";
+      try {
+        const notifications = await getNotifications();
+        const unreadCount = notifications.filter((notification) => !notification.is_read).length;
+        setUnreadCount(unreadCount);
+        total.textContent = unreadCount ? `${unreadCount} 則未讀` : "";
+        list.replaceChildren();
+        notifications.forEach((notification) => {
+          const item = document.createElement("li");
+          item.className = `gr-notification-item${notification.is_read ? "" : " unread"}`;
+          const content = document.createElement("span");
+          content.append(document.createTextNode(notification.message));
+          const createdAt = document.createElement("time");
+          createdAt.dateTime = notification.created_at;
+          createdAt.textContent = new Date(notification.created_at).toLocaleString("zh-TW");
+          content.appendChild(createdAt);
+          item.appendChild(content);
+          if (!notification.is_read) {
+            const readButton = document.createElement("button");
+            readButton.type = "button";
+            readButton.className = "secondary gr-notification-read";
+            readButton.dataset.notificationId = notification.id;
+            readButton.textContent = "已讀";
+            item.appendChild(readButton);
+          }
+          list.appendChild(item);
+        });
+        status.textContent = notifications.length ? "" : "目前沒有通知。";
+      } catch (error) {
+        console.error(error);
+        status.textContent = error.message;
+      }
+    }
+
+    toggle.addEventListener("click", async () => {
+      const open = panel.hidden;
+      panel.hidden = !open;
+      toggle.setAttribute("aria-expanded", String(open));
+      if (open) await loadNotificationList();
+    });
+
+    list.addEventListener("click", async (event) => {
+      const button = event.target.closest("[data-notification-id]");
+      if (!button) return;
+      button.disabled = true;
+      try {
+        const response = await postJsonWithCsrf(`/api/me/notifications/${button.dataset.notificationId}/read`);
+        const data = await response.json().catch(() => null);
+        if (!response.ok) throw new Error(data?.detail || `更新通知失敗（${response.status}）`);
+        await loadNotificationList();
+      } catch (error) {
+        console.error(error);
+        status.textContent = error.message;
+        button.disabled = false;
+      }
+    });
+
+    document.addEventListener("click", (event) => {
+      if (!root.contains(event.target)) {
+        panel.hidden = true;
+        toggle.setAttribute("aria-expanded", "false");
+      }
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !panel.hidden) {
+        panel.hidden = true;
+        toggle.setAttribute("aria-expanded", "false");
+        toggle.focus();
+      }
+    });
+    window.addEventListener("gr:notifications-changed", refreshUnreadCount);
+    refreshUnreadCount();
+    window.setInterval(refreshUnreadCount, 60_000);
+  }
+
+  // 主辦方在 performer.html 依上方橫欄分頁切換顯示區塊（演出資訊發布 vs 周邊管理）
   if (role === "performer" && currentFile === "performer.html") {
     const applyPerformerTabView = () => {
       // performer.html 已經用 #tab-events-view / #tab-merch-view 自己切換分頁，不用再依標題猜
@@ -224,7 +454,7 @@
 
       panels.forEach((panel) => {
         const headingText = (panel.querySelector("h2, h3")?.textContent || "").trim();
-        const isMerchSection = /周邊|商品|訂單/.test(headingText);
+        const isMerchSection = /周邊|商品|訂單|規格|照片|取貨|銷售/.test(headingText);
         if (currentTab === "merch") {
           panel.style.display = isMerchSection ? "" : "none";
         } else {

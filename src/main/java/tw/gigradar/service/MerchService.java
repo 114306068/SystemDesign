@@ -14,11 +14,19 @@ import org.springframework.transaction.annotation.Transactional;
 import tw.gigradar.dto.MerchDtos.OrderCreate;
 import tw.gigradar.dto.MerchDtos.OrderItemRequest;
 import tw.gigradar.dto.MerchDtos.OrderOut;
+import tw.gigradar.dto.MerchDtos.ProductOptionRequest;
 import tw.gigradar.dto.MerchDtos.ProductRequest;
+import tw.gigradar.dto.MerchDtos.ShippingStatusRequest;
+import tw.gigradar.dto.MerchSalesOut;
+import tw.gigradar.dto.MerchSalesOut.ProductSales;
+import tw.gigradar.dto.MerchSalesOut.RecentOrder;
 import tw.gigradar.dto.ProductOut;
 import tw.gigradar.model.*;
+import tw.gigradar.model.enums.DeliveryMethod;
+import tw.gigradar.model.enums.Fulfillment;
 import tw.gigradar.model.enums.OrderStatus;
 import tw.gigradar.model.enums.PaymentStatus;
+import tw.gigradar.model.enums.ShippingStatus;
 import tw.gigradar.repository.*;
 import tw.gigradar.security.AppUserDetails;
 
@@ -36,6 +44,9 @@ import tw.gigradar.security.AppUserDetails;
 @Transactional
 public class MerchService {
 
+    private static final BigDecimal HOME_DELIVERY_FEE = BigDecimal.valueOf(80);
+    private static final BigDecimal CONVENIENCE_STORE_FEE = BigDecimal.valueOf(60);
+
     /** 取貨碼字元：去掉容易看錯的 0 / O / 1 / I */
     private static final String CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -47,9 +58,11 @@ public class MerchService {
     private final TransactionRepository transactions;
     private final BillingService billing;
     private final Guard guard;
+    private final NotifyService notifications;
 
     public MerchService(ProductRepository products, OrderRepository orders, EventRepository events,
-                        UserRepository users, TransactionRepository transactions, BillingService billing, Guard guard) {
+                        UserRepository users, TransactionRepository transactions, BillingService billing, Guard guard,
+                        NotifyService notifications) {
         this.products = products;
         this.orders = orders;
         this.events = events;
@@ -57,6 +70,7 @@ public class MerchService {
         this.transactions = transactions;
         this.billing = billing;
         this.guard = guard;
+        this.notifications = notifications;
     }
 
     // ---------- 4.1 商品 ----------
@@ -65,6 +79,57 @@ public class MerchService {
     public List<ProductOut> myProducts(AppUserDetails me) {
         Performer performer = guard.myPerformer(me);
         return products.findByPerformerIdOrderByIdAsc(performer.getId()).stream().map(ProductOut::from).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public MerchSalesOut mySales(AppUserDetails me) {
+        Performer performer = guard.myPerformer(me);
+        List<Product> myProducts = products.findByPerformerIdOrderByIdAsc(performer.getId());
+        List<Order> myOrders = orders.findByPerformerIdOrderByCreatedAtDescIdDesc(performer.getId());
+        Map<Integer, long[]> totalsByProduct = new LinkedHashMap<>();
+        Map<Integer, BigDecimal> salesByProduct = new LinkedHashMap<>();
+        myProducts.forEach(product -> {
+            totalsByProduct.put(product.getId(), new long[1]);
+            salesByProduct.put(product.getId(), BigDecimal.ZERO);
+        });
+
+        long paidOrderCount = 0;
+        long pickedUpOrderCount = 0;
+        long itemsSold = 0;
+        BigDecimal grossSales = BigDecimal.ZERO;
+        for (Order order : myOrders) {
+            if (order.getStatus() != OrderStatus.paid && order.getStatus() != OrderStatus.picked_up) continue;
+            paidOrderCount++;
+            if (order.getStatus() == OrderStatus.picked_up) pickedUpOrderCount++;
+            grossSales = grossSales.add(order.getTotalAmount());
+            for (OrderItem item : order.getItems()) {
+                Integer productId = item.getProduct().getId();
+                if (!totalsByProduct.containsKey(productId)) continue;
+                long quantity = item.getQuantity();
+                itemsSold += quantity;
+                totalsByProduct.get(productId)[0] += quantity;
+                salesByProduct.put(productId, salesByProduct.get(productId).add(
+                        item.getUnitPrice().multiply(BigDecimal.valueOf(quantity))));
+            }
+        }
+
+        List<ProductSales> productSales = myProducts.stream().map(product -> new ProductSales(
+                product.getId(), product.getName(), product.getStock(), product.isActive(),
+                totalsByProduct.get(product.getId())[0], salesByProduct.get(product.getId()))).toList();
+        List<RecentOrder> recentOrders = myOrders.stream().limit(20).map(order -> new RecentOrder(
+                order.getId(), order.getUser().getDisplayName(), order.getStatus().name(), order.getTotalAmount(),
+                order.getCreatedAt(), order.getEvent() != null ? order.getEvent().getTitle() : null,
+            order.getItems().stream().map(item -> item.getProduct().getName()
+                    + (item.getOptionName() == null ? "" : "（" + item.getOptionName() + "）")
+                    + " × " + item.getQuantity()).toList(),
+            order.getFulfillment().name(), order.getDeliveryMethod(),
+            order.getShippingFee() == null ? BigDecimal.ZERO : order.getShippingFee(),
+            order.getShippingStatus(), order.getRecipientName(), order.getRecipientPhone(), order.getStoreProvider(),
+            order.getShippingAddress(), order.getStoreName(), order.getStoreAddress()
+        )).toList();
+
+        return new MerchSalesOut(myOrders.size(), paidOrderCount, itemsSold, pickedUpOrderCount,
+                grossSales, productSales, recentOrders);
     }
 
     public ProductOut addProduct(AppUserDetails me, Integer performerId, ProductRequest req) {
@@ -81,58 +146,151 @@ public class MerchService {
                 .filter(p -> p.getPerformer().getId().equals(performer.getId()))
                 .orElseThrow(() -> notFound("找不到這個商品"));
         product.setName(req.name().strip());
-        product.setPrice(req.price()); // 已下單的訂單存的是下單當時的單價，不受影響
-        product.setStock(req.stock());
         apply(product, req);
         return ProductOut.from(product);
     }
 
     private static void apply(Product product, ProductRequest req) {
         product.setDescription(req.description() == null || req.description().isBlank() ? null : req.description().strip());
-        product.setImageUrl(req.imageUrl() == null || req.imageUrl().isBlank() ? null : req.imageUrl().strip());
+        List<String> imageUrls = req.imageUrls() == null ? List.of() : req.imageUrls().stream()
+                .map(String::strip).filter(url -> !url.isEmpty()).distinct().toList();
+        if (imageUrls.isEmpty() && req.imageUrl() != null && !req.imageUrl().isBlank()) {
+            imageUrls = List.of(req.imageUrl().strip());
+        }
+        product.getImageUrls().clear();
+        product.getImageUrls().addAll(imageUrls);
+        product.setImageUrl(imageUrls.isEmpty() ? null : imageUrls.get(0));
+        if (req.options() == null || req.options().isEmpty()) {
+            product.getOptions().forEach(option -> option.setActive(false));
+            product.setPrice(req.price());
+            product.setStock(req.stock());
+        } else {
+            product.getOptions().forEach(option -> option.setActive(false));
+            for (ProductOptionRequest optionRequest : req.options()) {
+                ProductOption option;
+                if (optionRequest.id() == null) {
+                    option = new ProductOption(optionRequest.name().strip(), optionRequest.price(), optionRequest.stock());
+                    option.setProduct(product);
+                    product.getOptions().add(option);
+                } else {
+                    option = product.getOptions().stream()
+                            .filter(existing -> existing.getId().equals(optionRequest.id()))
+                            .findFirst().orElseThrow(() -> badRequest("商品規格資料已更新，請重新載入後再試"));
+                    option.setActive(true);
+                }
+                option.setName(optionRequest.name().strip());
+                option.setPrice(optionRequest.price());
+                option.setStock(optionRequest.stock());
+            }
+            List<ProductOption> activeOptions = product.getOptions().stream().filter(ProductOption::isActive).toList();
+            if (activeOptions.isEmpty()) throw badRequest("至少保留一個商品規格，或移除全部規格");
+            product.setPrice(activeOptions.stream().map(ProductOption::getPrice).min(BigDecimal::compareTo).orElseThrow());
+            product.setStock(activeOptions.stream().mapToInt(ProductOption::getStock).sum());
+        }
         if (req.active() != null) product.setActive(req.active());
     }
 
     // ---------- 4.2 預購 ----------
 
     public OrderOut createOrder(AppUserDetails me, OrderCreate req) {
-        Event event = events.findById(req.eventId()).orElseThrow(() -> notFound("找不到取貨場次"));
-        if (event.getEventDate().isBefore(LocalDate.now())) throw badRequest("這場演出已經結束，不能選為取貨場次");
+        Fulfillment fulfillment = req.fulfillment() == null ? Fulfillment.pickup : req.fulfillment();
+        Event event = null;
+        BigDecimal shippingFee = BigDecimal.ZERO;
+        if (fulfillment == Fulfillment.shipping) {
+            if (req.deliveryMethod() == null) throw badRequest("請選擇宅配或超商取貨");
+            requireText(req.recipientName(), "請輸入收件人姓名");
+            if (req.recipientPhone() == null
+                    || !req.recipientPhone().matches("(?=.*\\d)[0-9+() -]{6,30}")) {
+                throw badRequest("請輸入有效的收件電話");
+            }
+            if (req.deliveryMethod() == DeliveryMethod.home_delivery) {
+                requireText(req.shippingAddress(), "請輸入宅配地址");
+                shippingFee = HOME_DELIVERY_FEE;
+            } else {
+                if (req.storeProvider() == null) throw badRequest("請選擇超商");
+                requireText(req.storeName(), "請輸入超商名稱與門市");
+                shippingFee = CONVENIENCE_STORE_FEE;
+            }
+        } else {
+            if (req.eventId() == null) throw badRequest("請選擇演出現場取貨場次");
+            event = events.findById(req.eventId()).orElseThrow(() -> notFound("找不到取貨場次"));
+            if (event.getEventDate().isBefore(LocalDate.now())) throw badRequest("這場演出已經結束，不能選為取貨場次");
+        }
 
-        // 同一個商品選兩次就合併數量
-        Map<Integer, Integer> quantities = new LinkedHashMap<>();
+        Map<OrderLineKey, Integer> quantities = new LinkedHashMap<>();
         for (OrderItemRequest item : req.items()) {
-            quantities.merge(item.productId(), item.quantity(), Integer::sum);
+            quantities.merge(new OrderLineKey(item.productId(), item.optionId()), item.quantity(), Integer::sum);
         }
 
         Performer seller = null;
         BigDecimal total = BigDecimal.ZERO;
-        Map<Product, Integer> lines = new LinkedHashMap<>();
+        List<OrderLine> lines = new java.util.ArrayList<>();
         for (var entry : quantities.entrySet()) {
-            Product product = products.findById(entry.getKey()).orElseThrow(() -> notFound("找不到商品"));
+            Product product = products.findById(entry.getKey().productId()).orElseThrow(() -> notFound("找不到商品"));
             int qty = entry.getValue();
             if (!product.isActive()) throw conflict("「" + product.getName() + "」已經下架了");
             if (seller != null && !seller.getId().equals(product.getPerformer().getId())) {
                 throw badRequest("一張訂單只能買同一組表演者的商品");
             }
             seller = product.getPerformer();
-            if (product.getStock() < qty) {
-                throw conflict("「" + product.getName() + "」庫存不足（剩 " + product.getStock() + " 件）");
+            ProductOption option = null;
+            List<ProductOption> activeOptions = product.getOptions().stream().filter(ProductOption::isActive).toList();
+            if (!activeOptions.isEmpty()) {
+                if (entry.getKey().optionId() == null) throw badRequest("請選擇「" + product.getName() + "」的規格");
+                option = activeOptions.stream().filter(item -> item.getId().equals(entry.getKey().optionId()))
+                        .findFirst().orElseThrow(() -> badRequest("商品規格已下架，請重新選擇"));
+            } else if (entry.getKey().optionId() != null) {
+                throw badRequest("這個商品沒有可選規格");
             }
-            lines.put(product, qty);
-            total = total.add(product.getPrice().multiply(BigDecimal.valueOf(qty)));
+            int stock = option == null ? product.getStock() : option.getStock();
+            if (stock < qty) {
+                throw conflict("「" + product.getName() + "」" + (option == null ? "" : "（" + option.getName() + "）")
+                        + "庫存不足（剩 " + stock + " 件）");
+            }
+            BigDecimal price = option == null ? product.getPrice() : option.getPrice();
+            lines.add(new OrderLine(product, option, qty, price));
+            total = total.add(price.multiply(BigDecimal.valueOf(qty)));
         }
-        if (!event.getPerformers().contains(seller)) throw badRequest("取貨場次必須是這組表演者的演出");
+        if (fulfillment == Fulfillment.pickup && !event.getPerformers().contains(seller)) {
+            throw badRequest("取貨場次必須是這組表演者的演出");
+        }
 
+        total = total.add(shippingFee);
         Order order = new Order(users.getReferenceById(me.getId()), seller, event, total);
-        lines.forEach((product, qty) -> {
-            order.getItems().add(new OrderItem(order, product, qty, product.getPrice())); // 鎖定下單當時的單價
-            product.setStock(product.getStock() - qty);
-        });
+        order.setFulfillment(fulfillment);
+        order.setShippingFee(shippingFee);
+        if (fulfillment == Fulfillment.shipping) {
+            order.setDeliveryMethod(req.deliveryMethod());
+            order.setShippingStatus(ShippingStatus.preparing);
+            order.setRecipientName(req.recipientName().strip());
+            order.setRecipientPhone(req.recipientPhone().strip());
+            if (req.deliveryMethod() == DeliveryMethod.home_delivery) {
+                order.setShippingAddress(req.shippingAddress().strip());
+            } else {
+                order.setStoreProvider(req.storeProvider());
+                order.setStoreName(req.storeName().strip());
+            }
+        }
+        for (OrderLine line : lines) {
+            order.getItems().add(new OrderItem(order, line.product(), line.quantity(), line.price(),
+                    line.option() == null ? null : line.option().getName(),
+                    line.option() == null ? null : line.option().getId()));
+            line.product().setStock(line.product().getStock() - line.quantity());
+            if (line.option() != null) line.option().setStock(line.option().getStock() - line.quantity());
+        }
         order.setPickupCode(newPickupCode());
         orders.save(order);
-        return OrderOut.from(order, billing.chargeOrder(order));
+        var payment = billing.chargeOrder(order);
+        notifications.notifyOrderCreated(order);
+        return OrderOut.from(order, payment);
     }
+
+    private static void requireText(String value, String message) {
+        if (value == null || value.isBlank()) throw badRequest(message);
+    }
+
+    private record OrderLineKey(Integer productId, Integer optionId) {}
+    private record OrderLine(Product product, ProductOption option, int quantity, BigDecimal price) {}
 
     @Transactional(readOnly = true)
     public List<OrderOut> myOrders(AppUserDetails me) {
@@ -145,7 +303,14 @@ public class MerchService {
                 .filter(o -> o.getUser().getId().equals(me.getId()))
                 .orElseThrow(() -> notFound("找不到這筆訂單"));
         if (order.getStatus() != OrderStatus.pending_payment) throw conflict("只有尚未付款的訂單可以取消");
-        order.getItems().forEach(i -> i.getProduct().setStock(i.getProduct().getStock() + i.getQuantity()));
+        order.getItems().forEach(i -> {
+            i.getProduct().setStock(i.getProduct().getStock() + i.getQuantity());
+            if (i.getProductOptionId() != null) {
+                i.getProduct().getOptions().stream()
+                        .filter(option -> option.getId().equals(i.getProductOptionId()))
+                        .findFirst().ifPresent(option -> option.setStock(option.getStock() + i.getQuantity()));
+            }
+        });
         order.setStatus(OrderStatus.cancelled);
         transactions.findByOrderId(order.getId()).ifPresent(t -> t.setPaymentStatus(PaymentStatus.failed));
         return toOut(order);
@@ -172,6 +337,23 @@ public class MerchService {
         if (order.getStatus() != OrderStatus.paid) throw conflict("這筆訂單還沒付款，不能取貨");
         order.setStatus(OrderStatus.picked_up);
         order.setPickedUpAt(LocalDateTime.now());
+        notifications.notifyPickupCompleted(order);
+        return toOut(order);
+    }
+
+    public OrderOut updateShippingStatus(AppUserDetails me, Integer orderId, ShippingStatusRequest req) {
+        Performer performer = guard.myPerformer(me);
+        Order order = orders.findById(orderId)
+                .filter(item -> item.getPerformer().getId().equals(performer.getId()))
+                .orElseThrow(() -> notFound("找不到這筆訂單"));
+        if (order.getFulfillment() != Fulfillment.shipping) throw badRequest("只有寄送訂單可以更新配送狀態");
+        if (order.getStatus() != OrderStatus.paid) throw conflict("訂單付款後才能更新配送狀態");
+        ShippingStatus current = order.getShippingStatus() == null ? ShippingStatus.preparing : order.getShippingStatus();
+        ShippingStatus expected = current == ShippingStatus.preparing ? ShippingStatus.shipped
+                : current == ShippingStatus.shipped ? ShippingStatus.delivered : null;
+        if (req.status() != expected) throw conflict("配送狀態只能依序更新：備貨中 → 已寄出 → 已送達");
+        order.setShippingStatus(req.status());
+        notifications.notifyShippingStatus(order, req.status());
         return toOut(order);
     }
 

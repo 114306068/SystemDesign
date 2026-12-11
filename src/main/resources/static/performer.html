@@ -11,14 +11,14 @@
     <h1>Gig Radar <span>演出雷達</span></h1>
     <nav>
       <a href="performer.html?tab=events" class="active">演出資訊發布</a>
+      <a href="performer-profile.html">主辦方資料</a>
       <a href="slots.html">場地租借</a>
-      <a href="performer.html?tab=merch">周邊預購後台</a>
+      <a href="performer.html?tab=merch">周邊管理</a>
     </nav>
   </header>
 
   <main>
     <p id="status" class="muted">載入主辦方後台資料中…</p>
-
     <!-- 分頁 1：演出資訊發布（?tab=events） -->
     <div class="panels" id="tab-events-view" hidden>
       <div class="panel">
@@ -65,77 +65,76 @@
       </div>
     </div>
 
-    <!-- 分頁 2：周邊預購後台（?tab=merch） -->
+    <!-- 分頁 2：周邊管理（?tab=merch） -->
     <div class="panels" id="tab-merch-view" hidden>
-      <!-- 1. 表演者資料（上架商品前必須先建立） -->
-      <div class="panel" id="performer-panel">
-        <h2>我的表演者資料</h2>
-        <div id="performer-info"></div>
-        <form class="stack" id="performer-form" hidden>
-          <p class="muted" style="margin:0;">上架周邊前，要先建立你的表演者（樂團 / 藝人）資料，觀眾會在周邊預購頁看到這個名稱。</p>
-          <label>表演者名稱
-            <input id="pf-name" maxlength="150" placeholder="例如：霧島樂隊" required>
-          </label>
-          <label>風格（選填）
-            <select id="pf-genre">
-              <option value="">不指定</option>
-              <option value="indie">獨立 Indie</option>
-              <option value="rock">搖滾／龐克 Rock</option>
-              <option value="folk">民謠／創作 Folk</option>
-              <option value="pop">流行／R&amp;B Pop</option>
-              <option value="jazz">爵士／藍調 Jazz</option>
-              <option value="electronic">電子／嘻哈 Electronic</option>
-              <option value="standup">單口喜劇 Stand-up</option>
-              <option value="other">綜合／其他</option>
-            </select>
-          </label>
-          <button type="submit">建立表演者資料</button>
-        </form>
-        <p id="pf-msg" class="msg"></p>
-      </div>
+      <section class="panel merch-dashboard-panel">
+        <h2>我的周邊銷售概況</h2>
+        <div id="merch-metrics" class="merch-metrics"></div>
+        <h3>商品銷售與庫存</h3>
+        <ul id="merch-sales-products" class="list"></ul>
+      </section>
 
-      <!-- 2. 上架 / 編輯商品 -->
-      <div class="panel" id="product-form-panel" hidden>
+      <section class="panel product-editor-panel">
         <h2 id="product-form-title">上架新商品</h2>
         <form class="stack" id="product-form">
+          <input type="hidden" id="product-id">
           <label>商品名稱
-            <input id="pd-name" maxlength="150" placeholder="例如：2027 巡演 T-shirt（黑 / M）" required>
+            <input id="product-name" maxlength="150" placeholder="例如：巡迴限定 T-shirt" required>
           </label>
-          <div class="two-col">
-            <label>價格（NT$）
-              <input type="number" id="pd-price" min="1" step="1" placeholder="例如：600" required>
+          <label>商品介紹
+            <textarea id="product-description" maxlength="2000" rows="3" placeholder="材質、尺寸、商品特色等"></textarea>
+          </label>
+          <div id="product-base-price-stock" class="product-form-row">
+            <label>售價（NT$）
+              <input id="product-price" type="number" min="1" step="1" required>
             </label>
-            <label>庫存數量
-              <input type="number" id="pd-stock" min="0" step="1" placeholder="例如：50" required>
+            <label>庫存
+              <input id="product-stock" type="number" min="0" step="1" required>
             </label>
           </div>
-          <label>商品說明（選填）
-            <textarea id="pd-description" rows="3" maxlength="2000" placeholder="材質、尺寸、取貨注意事項…"></textarea>
+          <div class="product-editor-sections">
+            <section class="product-editor-card">
+            <div class="product-editor-heading">
+              <h3>商品照片</h3>
+            </div>
+            <label>從相簿選擇照片
+              <input id="product-image-files" type="file" accept="image/jpeg,image/png,image/gif" multiple>
+            </label>
+            <div id="product-images-list" class="product-image-grid"></div>
+            <small class="muted">支援 JPG、PNG、GIF，最多 8 張，每張不超過 10 MB。</small>
+            </section>
+            <section class="product-editor-card">
+            <div class="product-editor-heading">
+              <h3>規格選項</h3>
+              <button type="button" class="secondary" id="add-product-option">新增規格</button>
+            </div>
+            <div id="product-options-list" class="stack"></div>
+            <small class="muted">可設定尺寸、顏色等組合及各自價格／庫存。新增規格後，商品價格與庫存由規格計算。</small>
+            </section>
+          </div>
+          <label class="product-active-toggle">
+            <input id="product-active" type="checkbox" checked>
+            上架販售
           </label>
-          <label>商品圖片網址（選填）
-            <input type="url" id="pd-image" maxlength="500" placeholder="https://… 圖片連結">
-          </label>
-          <img id="pd-image-preview" class="product-thumb large" alt="商品圖片預覽" hidden>
-          <label class="inline-check" id="pd-active-row" hidden>
-            <input type="checkbox" id="pd-active"> 上架中（取消勾選＝下架，觀眾看不到）
-          </label>
-          <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
-            <button type="submit" id="pd-submit">上架商品</button>
-            <button type="button" class="secondary" id="pd-cancel" hidden>取消編輯</button>
+          <div class="product-form-actions">
+            <button type="submit" id="product-save">新增商品</button>
+            <button type="button" class="secondary" id="product-reset" hidden>取消編輯</button>
           </div>
         </form>
-        <p id="pd-msg" class="msg"></p>
-      </div>
+        <p id="product-msg" class="msg"></p>
+      </section>
 
-      <!-- 3. 我的商品 -->
-      <div class="panel" id="product-list-panel" hidden>
-        <h2>我的商品</h2>
-        <p class="muted" style="margin:0 0 0.75rem;">上架中的商品會出現在 <a id="merch-page-link" href="merch.html">周邊預購頁</a>。</p>
-        <ul class="list" id="my-products"></ul>
-      </div>
+      <section class="panel">
+        <h2>我上架的商品</h2>
+        <ul id="my-products" class="list"></ul>
+      </section>
 
-      <!-- 4. 現場取貨核銷 -->
-      <div class="panel" id="pickup-panel" hidden>
+      <section class="panel">
+        <h2>近期訂單與寄送資訊</h2>
+        <ul id="merch-recent-orders" class="list"></ul>
+      </section>
+
+      <div class="panel">
         <h2>演出現場周邊取貨核銷</h2>
         <form class="stack" id="pickup-form">
           <label>輸入觀眾 8 碼取貨碼
@@ -146,9 +145,8 @@
         <p id="pickup-msg" class="msg"></p>
       </div>
 
-      <!-- 5. 取貨名單 -->
-      <div class="panel" id="pickup-list-panel" hidden>
-        <h2>演出周邊買家取貨名單</h2>
+      <div class="panel">
+        <h2>我的演出周邊取貨名單</h2>
         <div class="stack" style="margin-bottom: 0.9rem;">
           <label>選擇你的演出場次
             <select id="pickup-event-select"></select>
@@ -166,6 +164,7 @@
     const merchViewEl = document.getElementById("tab-merch-view");
     const categoryEl = document.getElementById("ev-category");
     const genreEl = document.getElementById("ev-genre");
+    let myPerformerId = null;
     const currentTab =
       new URLSearchParams(location.search).get("tab") ||
       (location.hash === "#merch" ? "merch" : "events");
@@ -233,6 +232,7 @@
 
     async function api(url, opts = {}) {
       const method = (opts.method || "GET").toUpperCase();
+      const multipart = opts.body instanceof FormData;
       let token = getCsrfToken();
       if (!token && method !== "GET" && method !== "HEAD") {
         await fetch("/api/health?t=" + Date.now(), {
@@ -248,7 +248,7 @@
           cache: "no-store",
           ...opts,
           headers: {
-            "Content-Type": "application/json",
+            ...(!multipart ? { "Content-Type": "application/json" } : {}),
             ...(csrfVal && method !== "GET" && method !== "HEAD" ? { "X-XSRF-TOKEN": csrfVal } : {}),
             ...(opts.headers || {})
           }
@@ -263,26 +263,40 @@
       }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.detail || data.message || data.error || `HTTP ${res.status}`);
+        const error = new Error(data.detail || data.message || data.error || `HTTP ${res.status}`);
+        error.status = res.status;
+        throw error;
       }
       return data;
     }
 
     async function loadEventsData() {
-      const events = await api("/api/events").catch(() => []);
+      let events;
+      if (currentTab === "merch") {
+        const performer = await api("/api/me/performer");
+        myPerformerId = performer.id;
+        events = await api(`/api/performers/${myPerformerId}/events`);
+      } else {
+        events = await api("/api/events").catch(() => []);
+      }
       const listEl = document.getElementById("published-events");
+      const pickupEventSelect = document.getElementById("pickup-event-select");
 
       if (!Array.isArray(events) || events.length === 0) {
         listEl.innerHTML = '<li class="empty">目前尚無演出資料。</li>';
+        if (currentTab === "merch") {
+          pickupEventSelect.innerHTML = '<option value="">你目前沒有之後的演出場次</option>';
+          await loadPickupList(null);
+        }
         return;
       }
 
       listEl.innerHTML = events
         .slice(0, 12)
         .map((ev) => {
-          const venueName = ev.venueName || ev.venue?.name || "未指定場館";
-          const dateText = ev.date || ev.eventDate || "";
-          const timeText = ev.startTime ? String(ev.startTime).slice(0, 5) : "";
+          const venueName = ev.venue?.name || ev.venueName || "未指定場館";
+          const dateText = ev.event_date || ev.date || ev.eventDate || "";
+          const timeText = ev.start_time ? String(ev.start_time).slice(0, 5) : (ev.startTime ? String(ev.startTime).slice(0, 5) : "");
           const catLabel = ev.category ? (CATEGORY_LABELS[ev.category] || ev.category) : "";
           const genreLabel = ev.genre ? (GENRE_LABELS[ev.genre] || ev.genre) : "";
           return `
@@ -299,137 +313,334 @@
           `;
         })
         .join("");
+
+      if (currentTab === "merch") {
+        pickupEventSelect.innerHTML = events
+          .map((event) => {
+            const date = event.event_date || event.date || event.eventDate || "";
+            return `<option value="${event.id}">${escapeHtml(date)}｜${escapeHtml(event.title)}</option>`;
+          })
+          .join("");
+        await loadPickupList(events[0].id);
+      }
     }
 
-    // ---------- 周邊預購後台 ----------
-    let myPerformer = null;
-    let myProducts = [];
-    let editingProductId = null;
-    const $ = (id) => document.getElementById(id);
-    const money = (n) => Number(n).toLocaleString("zh-TW");
-    const isHttpUrl = (u) => /^https?:\/\/\S+$/i.test(String(u || "").trim());
-
-    function showMsg(id, text, ok = false) {
-      const el = $(id);
-      el.className = "msg " + (ok ? "ok" : "error");
-      el.textContent = text;
-    }
-
-    async function loadMerch() {
+    async function loadMerchDashboard() {
       try {
-        myPerformer = await api("/api/me/performer?t=" + Date.now());
-      } catch (_) {
-        myPerformer = null;
-      }
-      const ready = !!myPerformer;
-      $("performer-form").hidden = ready;
-      $("performer-info").innerHTML = ready
-        ? `<p style="margin:0;"><strong>${escapeHtml(myPerformer.name)}</strong>${myPerformer.genre ? `　<span class="tag">${escapeHtml(GENRE_LABELS[myPerformer.genre] || myPerformer.genre)}</span>` : ""}</p>
-           <p class="muted" style="margin:0.4rem 0 0;">已完成，可以開始上架周邊商品。</p>`
-        : "";
-      ["product-form-panel", "product-list-panel", "pickup-panel", "pickup-list-panel"].forEach((id) => ($(id).hidden = !ready));
-      if (!ready) return;
+        const [myProducts, sales] = await Promise.all([
+          api("/api/me/products"),
+          api("/api/me/merch/sales")
+        ]);
+        document.getElementById("merch-metrics").innerHTML = [
+          ["訂單數", sales.order_count],
+          ["已售件數", sales.items_sold],
+          ["已付款訂單", sales.paid_order_count],
+          ["銷售總額", `NT$${Number(sales.gross_sales).toLocaleString("zh-TW")}`],
+          ["已完成取貨", sales.picked_up_order_count]
+        ].map(([label, value]) => `
+          <div class="merch-metric"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>
+        `).join("");
 
-      $("merch-page-link").href = `merch.html?performer=${myPerformer.id}`;
-      await Promise.all([loadMyProducts(), loadPickupEvents()]);
+        document.getElementById("merch-sales-products").innerHTML = sales.products.length
+          ? sales.products.map(product => `
+            <li>
+              <span><strong>${escapeHtml(product.name)}</strong><br>
+                <span class="muted">已售 ${product.units_sold} 件｜銷售 NT$${Number(product.gross_sales).toLocaleString("zh-TW")}｜庫存 ${product.stock}</span>
+              </span>
+              <span class="badge ${product.active ? "approved" : "closed"}">${product.active ? "販售中" : "已下架"}</span>
+            </li>`).join("")
+          : '<li class="empty">尚未上架商品。</li>';
+
+        document.getElementById("my-products").innerHTML = myProducts.length
+          ? myProducts.map(product => `
+            <li>
+              <span><strong>${escapeHtml(product.name)}</strong><br>
+              <span class="muted">NT$${Number(product.price).toLocaleString("zh-TW")} 起｜庫存 ${product.stock}${
+                product.options?.length
+                  ? `<br>規格：${product.options.map(option => `${escapeHtml(option.name)} NT$${Number(option.price).toLocaleString("zh-TW")}（庫存 ${option.stock}）`).join("、")}`
+                  : ""
+              }</span>
+              </span>
+              <span class="actions">
+                <span class="badge ${product.active ? "approved" : "closed"}">${product.active ? "上架中" : "已下架"}</span>
+                <button type="button" class="secondary edit-product" data-id="${product.id}">編輯</button>
+              </span>
+            </li>`).join("")
+          : '<li class="empty">還沒有商品，使用上方表單新增。</li>';
+
+        document.getElementById("merch-recent-orders").innerHTML = sales.recent_orders.length
+          ? sales.recent_orders.map(order => `
+            <li class="seller-order"><span>
+              <strong>訂單 #${order.order_id}</strong>｜${escapeHtml(order.buyer_name)}<br>
+              ${order.items.map(escapeHtml).join("、")}<br>
+              <span class="muted">${
+                order.fulfillment === "shipping"
+                  ? `${order.delivery_method === "home_delivery"
+                    ? `宅配｜${escapeHtml(order.shipping_address || "")}`
+                    : `超商取貨｜${escapeHtml(storeProviderName(order.store_provider))} ${escapeHtml(order.store_name || "")}${order.store_address ? `｜${escapeHtml(order.store_address)}` : ""}`}｜${escapeHtml(order.recipient_name || "")} ${escapeHtml(order.recipient_phone || "")}｜模擬運費 NT$${Number(order.shipping_fee).toLocaleString("zh-TW")}｜${({ preparing: "備貨中", shipped: "已寄出", delivered: "已送達" })[order.shipping_status] || "備貨中"}`
+                  : `現場取貨：${escapeHtml(order.event_title || "未指定場次")}`
+              }<br>合計 NT$${Number(order.total_amount).toLocaleString("zh-TW")}｜${new Date(order.created_at).toLocaleString("zh-TW")}</span>
+            </span><span class="actions">${statusBadge(order.status, order.fulfillment, order.shipping_status)}${
+              order.fulfillment === "shipping" && order.status === "paid" && ["preparing", "shipped"].includes(order.shipping_status)
+                ? `<button type="button" class="secondary shipping-status-button" data-order-id="${order.order_id}" data-status="${order.shipping_status === "preparing" ? "shipped" : "delivered"}">${order.shipping_status === "preparing" ? "標記已寄出" : "標記已送達"}</button>`
+                : ""
+            }</span></li>
+          `).join("")
+          : '<li class="empty">還沒有預購訂單。</li>';
+      } catch (error) {
+        document.getElementById("merch-metrics").innerHTML =
+          `<p class="msg error">${escapeHtml(error.message)}</p>`;
+      }
+
     }
 
-    async function loadMyProducts() {
-      const listEl = $("my-products");
+    document.getElementById("merch-recent-orders").addEventListener("click", async event => {
+      const button = event.target.closest(".shipping-status-button");
+      if (!button) return;
+      button.disabled = true;
       try {
-        myProducts = await api("/api/me/products?t=" + Date.now());
-      } catch (err) {
-        listEl.innerHTML = `<li class="empty">${escapeHtml(err.message)}</li>`;
-        return;
+        await api(`/api/me/merch/orders/${button.dataset.orderId}/shipping-status`, {
+          method: "PUT",
+          body: JSON.stringify({ status: button.dataset.status })
+        });
+        window.dispatchEvent(new Event("gr:notifications-changed"));
+        await loadMerchDashboard();
+      } catch (error) {
+        button.disabled = false;
+        alert(error.message);
       }
-      if (!myProducts.length) {
-        listEl.innerHTML = '<li class="empty">還沒有商品，先用「上架新商品」表單上架第一件吧。</li>';
-        return;
-      }
-      listEl.innerHTML = myProducts
-        .map((p) => {
-          const state = !p.active ? ["已下架", "rejected"] : p.stock <= 0 ? ["售完", "pending"] : ["上架中", "accepted"];
-          return `
-            <li class="product-row">
-              ${isHttpUrl(p.image_url) ? `<img class="product-thumb" src="${escapeHtml(p.image_url)}" alt="">` : '<span class="product-thumb placeholder">無圖</span>'}
-              <span style="flex:1; min-width:0;">
-                <strong>${escapeHtml(p.name)}</strong><br>
-                <span class="muted">NT$${money(p.price)}｜庫存 ${p.stock} 件</span>
-              </span>
-              <span style="display:flex; gap:0.35rem; align-items:center; flex-wrap:wrap; justify-content:flex-end;">
-                <span class="badge ${state[1]}">${state[0]}</span>
-                <button type="button" class="secondary small" data-edit="${p.id}">編輯</button>
-                <button type="button" class="secondary small" data-toggle="${p.id}">${p.active ? "下架" : "重新上架"}</button>
-              </span>
-            </li>`;
-        })
-        .join("");
-    }
+    });
 
-    function productBody(overrides = {}) {
-      return {
-        name: $("pd-name").value.trim(),
-        price: Number($("pd-price").value),
-        stock: Number($("pd-stock").value),
-        description: $("pd-description").value.trim() || null,
-        image_url: $("pd-image").value.trim() || null,
-        active: editingProductId ? $("pd-active").checked : true,
-        ...overrides
+    function statusBadge(status, fulfillment = "pickup", shippingStatus) {
+      if (fulfillment === "shipping" && status === "paid") {
+        const label = ({ preparing: "備貨中", shipped: "已寄出", delivered: "已送達" })[shippingStatus] || "備貨中";
+        return `<span class="badge approved">已付款・${label}</span>`;
+      }
+      const labels = {
+        pending_payment: ["待付款", "pending"],
+        paid: ["待取貨", "approved"],
+        picked_up: ["已取貨", "accepted"],
+        cancelled: ["已取消", "rejected"]
       };
+      const [label, css] = labels[status] || [status, ""];
+      return `<span class="badge ${css}">${label}</span>`;
     }
 
-    function updateImagePreview() {
-      const url = $("pd-image").value.trim();
-      const img = $("pd-image-preview");
-      if (isHttpUrl(url)) {
-        img.src = url;
-        img.hidden = false;
-      } else {
-        img.removeAttribute("src");
-        img.hidden = true;
-      }
+    function storeProviderName(provider) {
+      return ({
+        seven_eleven: "7-ELEVEN",
+        family_mart: "全家 FamilyMart",
+        hi_life: "萊爾富 Hi-Life",
+        ok_mart: "OK mart"
+      })[provider] || "";
     }
 
-    function startEdit(product) {
-      editingProductId = product.id;
-      $("product-form-title").textContent = "編輯商品";
-      $("pd-submit").textContent = "儲存修改";
-      $("pd-cancel").hidden = false;
-      $("pd-active-row").hidden = false;
-      $("pd-name").value = product.name;
-      $("pd-price").value = Number(product.price);
-      $("pd-stock").value = product.stock;
-      $("pd-description").value = product.description || "";
-      $("pd-image").value = product.image_url || "";
-      $("pd-active").checked = !!product.active;
-      $("pd-msg").textContent = "";
-      updateImagePreview();
-      $("product-form-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+    function addProductImage(value = "") {
+      const rows = document.getElementById("product-images-list");
+      if (!value || rows.children.length >= 8) return;
+      const row = document.createElement("div");
+      row.className = "product-image-card";
+      row.dataset.url = value;
+      const image = document.createElement("img");
+      image.src = value;
+      image.alt = "商品照片預覽";
+      image.loading = "lazy";
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "secondary";
+      remove.textContent = "移除";
+      remove.addEventListener("click", () => {
+        row.remove();
+        syncProductImageInput();
+      });
+      row.append(image, remove);
+      rows.append(row);
+      syncProductImageInput();
+    }
+
+    function syncProductImageInput() {
+      document.getElementById("product-image-files").disabled =
+        document.getElementById("product-images-list").children.length >= 8;
+    }
+
+    function addProductOption(option = {}) {
+      const rows = document.getElementById("product-options-list");
+      const row = document.createElement("div");
+      row.className = "product-option-row";
+      row.dataset.optionId = option.id || "";
+      const nameLabel = document.createElement("label");
+      nameLabel.textContent = "規格名稱";
+      const name = document.createElement("input");
+      name.type = "text";
+      name.value = option.name || "";
+      name.placeholder = "例如：M / 黑色";
+      name.maxLength = 120;
+      name.required = true;
+      name.autocomplete = "off";
+      name.setAttribute("aria-label", "規格名稱");
+      nameLabel.append(name);
+      const priceLabel = document.createElement("label");
+      priceLabel.textContent = "價格（NT$）";
+      const price = document.createElement("input");
+      price.type = "number";
+      price.value = option.price ?? "";
+      price.min = "1";
+      price.step = "1";
+      price.required = true;
+      price.setAttribute("aria-label", "規格價格");
+      priceLabel.append(price);
+      const stockLabel = document.createElement("label");
+      stockLabel.textContent = "庫存";
+      const stock = document.createElement("input");
+      stock.type = "number";
+      stock.value = option.stock ?? "";
+      stock.min = "0";
+      stock.step = "1";
+      stock.required = true;
+      stock.setAttribute("aria-label", "規格庫存");
+      stockLabel.append(stock);
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "secondary";
+      remove.textContent = "移除";
+      remove.addEventListener("click", () => {
+        row.remove();
+        syncBasePriceStock();
+      });
+      row.append(nameLabel, priceLabel, stockLabel, remove);
+      rows.append(row);
+      [price, stock].forEach(input => input.addEventListener("input", syncBasePriceStock));
+      syncBasePriceStock();
+    }
+
+    function syncBasePriceStock() {
+      const rows = [...document.querySelectorAll("#product-options-list .product-option-row")];
+      const base = document.getElementById("product-base-price-stock");
+      const price = document.getElementById("product-price");
+      const stock = document.getElementById("product-stock");
+      const hasOptions = rows.length > 0;
+      base.hidden = hasOptions;
+      price.disabled = hasOptions;
+      stock.disabled = hasOptions;
+      price.required = !hasOptions;
+      stock.required = !hasOptions;
+      if (!hasOptions) return;
+      const prices = rows.map(row => Number(row.querySelector('[aria-label="規格價格"]').value)).filter(value => value > 0);
+      const stocks = rows.map(row => Number(row.querySelector('[aria-label="規格庫存"]').value)).filter(value => value >= 0);
+      if (prices.length) price.value = Math.min(...prices);
+      if (stocks.length === rows.length) stock.value = stocks.reduce((sum, value) => sum + value, 0);
     }
 
     function resetProductForm() {
-      editingProductId = null;
-      $("product-form").reset();
-      $("product-form-title").textContent = "上架新商品";
-      $("pd-submit").textContent = "上架商品";
-      $("pd-cancel").hidden = true;
-      $("pd-active-row").hidden = true;
-      updateImagePreview();
+      document.getElementById("product-form").reset();
+      document.getElementById("product-id").value = "";
+      document.getElementById("product-active").checked = true;
+      document.getElementById("product-images-list").replaceChildren();
+      document.getElementById("product-options-list").replaceChildren();
+      syncProductImageInput();
+      syncBasePriceStock();
+      document.getElementById("product-form-title").textContent = "上架新商品";
+      document.getElementById("product-save").textContent = "新增商品";
+      document.getElementById("product-reset").hidden = true;
     }
 
-    async function loadPickupEvents() {
-      const selectEl = $("pickup-event-select");
-      const events = await api(`/api/performers/${myPerformer.id}/events`).catch(() => []);
-      if (!Array.isArray(events) || events.length === 0) {
-        selectEl.innerHTML = '<option value="">你目前沒有之後的演出場次</option>';
-        $("pickup-list").innerHTML = '<li class="empty">觀眾預購時要選你的演出場次當取貨地點，先到「演出資訊發布」上架演出吧。</li>';
+    document.getElementById("add-product-option").addEventListener("click", () => addProductOption());
+    document.getElementById("product-image-files").addEventListener("change", async event => {
+      const input = event.currentTarget;
+      const files = [...input.files];
+      const msg = document.getElementById("product-msg");
+      if (document.getElementById("product-images-list").children.length + files.length > 8) {
+        msg.className = "msg error";
+        msg.textContent = "商品照片最多 8 張，請減少選取數量。";
+        input.value = "";
         return;
       }
-      selectEl.innerHTML = events
-        .map((ev) => `<option value="${ev.id}">${escapeHtml(ev.event_date || "")}｜${escapeHtml(ev.title)}</option>`)
-        .join("");
-      await loadPickupList(events[0].id);
-    }
+      input.disabled = true;
+      try {
+        for (const file of files) {
+          const formData = new FormData();
+          formData.append("file", file);
+          const result = await api("/api/me/products/images", { method: "POST", body: formData });
+          addProductImage(result.url);
+        }
+        if (files.length) {
+          msg.className = "msg ok";
+          msg.textContent = `已加入 ${files.length} 張商品照片。`;
+        }
+      } catch (error) {
+        msg.className = "msg error";
+        msg.textContent = error.message;
+      } finally {
+        input.value = "";
+        syncProductImageInput();
+      }
+    });
+    document.getElementById("product-reset").addEventListener("click", resetProductForm);
+    document.getElementById("my-products").addEventListener("click", async event => {
+      const button = event.target.closest(".edit-product");
+      if (!button) return;
+      try {
+        const product = (await api("/api/me/products")).find(item => item.id === Number(button.dataset.id));
+        if (!product) throw new Error("找不到這個商品");
+        document.getElementById("product-id").value = product.id;
+        document.getElementById("product-name").value = product.name;
+        document.getElementById("product-description").value = product.description || "";
+        document.getElementById("product-price").value = Number(product.price);
+        document.getElementById("product-stock").value = product.stock;
+        document.getElementById("product-images-list").replaceChildren();
+        (product.image_urls?.length ? product.image_urls : product.image_url ? [product.image_url] : [])
+          .forEach(addProductImage);
+        document.getElementById("product-options-list").replaceChildren();
+        (product.options || []).forEach(addProductOption);
+        document.getElementById("product-active").checked = product.active;
+        syncBasePriceStock();
+        document.getElementById("product-form-title").textContent = "編輯我的商品";
+        document.getElementById("product-save").textContent = "儲存變更";
+        document.getElementById("product-reset").hidden = false;
+        document.getElementById("product-form-title").scrollIntoView({ behavior: "smooth" });
+      } catch (error) {
+        document.getElementById("product-msg").className = "msg error";
+        document.getElementById("product-msg").textContent = error.message;
+      }
+    });
+
+    document.getElementById("product-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const productId = document.getElementById("product-id").value;
+      const body = {
+        name: document.getElementById("product-name").value.trim(),
+        description: document.getElementById("product-description").value.trim() || null,
+        price: Number(document.getElementById("product-price").value),
+        stock: Number(document.getElementById("product-stock").value),
+        image_urls: [...document.querySelectorAll("#product-images-list .product-image-card")]
+          .map(image => image.dataset.url),
+        image_url: null,
+        options: [...document.querySelectorAll("#product-options-list .product-option-row")].map(row => ({
+          id: row.dataset.optionId ? Number(row.dataset.optionId) : null,
+          name: row.querySelector('[aria-label="規格名稱"]').value.trim(),
+          price: Number(row.querySelector('[aria-label="規格價格"]').value),
+          stock: Number(row.querySelector('[aria-label="規格庫存"]').value)
+        })),
+        active: document.getElementById("product-active").checked
+      };
+      body.image_url = body.image_urls[0] || null;
+      try {
+        await api(productId ? `/api/products/${productId}` : `/api/performers/${myPerformerId}/products`, {
+          method: productId ? "PUT" : "POST",
+          body: JSON.stringify(body)
+        });
+        const msg = document.getElementById("product-msg");
+        msg.className = "msg ok";
+        msg.textContent = productId ? "商品資料已更新。" : "商品已上架。";
+        resetProductForm();
+        await loadMerchDashboard();
+      } catch (error) {
+        const msg = document.getElementById("product-msg");
+        msg.className = "msg error";
+        msg.textContent = error.message;
+      }
+    });
 
     async function loadPickupList(eventId) {
       const listEl = $("pickup-list");
@@ -477,10 +688,26 @@
         return;
       }
 
+      if (role === "performer") {
+        try {
+          const performer = await api("/api/me/performer");
+          myPerformerId = performer.id;
+        } catch (error) {
+          if (error.status !== 404) {
+            statusEl.textContent = error.message;
+            return;
+          }
+          statusEl.innerHTML = '請先至<a href="performer-profile.html">主辦方資料</a>建立或認領表演者資料。';
+          eventsViewEl.hidden = true;
+          merchViewEl.hidden = true;
+          return;
+        }
+      }
+
       const displayName = me.display_name || me.name || me.email || "";
       statusEl.textContent =
         currentTab === "merch"
-          ? `歡迎回來，${displayName}（周邊預購後台）`
+          ? `歡迎回來，${displayName}（周邊管理）`
           : `歡迎回來，${displayName}（演出資訊發布後台）`;
 
       eventsViewEl.hidden = currentTab === "merch";
@@ -494,11 +721,8 @@
               .join("")
           : '<option value="">尚無可用場館</option>';
 
-      if (currentTab === "merch") {
-        await loadMerch();
-      } else {
-        await loadEventsData();
-      }
+      await loadEventsData();
+      if (currentTab === "merch") await loadMerchDashboard();
     }
 
     categoryEl.addEventListener("change", () => {
@@ -542,6 +766,7 @@
           method: "POST",
           body: JSON.stringify({ pickup_code: code })
         });
+        window.dispatchEvent(new Event("gr:notifications-changed"));
         msg.className = "msg ok";
         msg.textContent = `✓ 取貨碼 ${code} 已完成現場核銷！`;
         document.getElementById("pickup-code").value = "";

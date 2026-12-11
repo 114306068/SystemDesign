@@ -34,6 +34,12 @@ public class Performer {
     @Column(length = 500)
     private String socialUrl;
 
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "performer_social_links", joinColumns = @JoinColumn(name = "performer_id"))
+    @OrderColumn(name = "link_order")
+    @Column(name = "social_url", nullable = false, length = 500)
+    private List<String> socialLinks = new ArrayList<>();
+
     @CreationTimestamp
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -73,6 +79,7 @@ public class Performer {
     public void setBio(String bio) { this.bio = bio; }
     public String getSocialUrl() { return socialUrl; }
     public void setSocialUrl(String socialUrl) { this.socialUrl = socialUrl; }
+    public List<String> getSocialLinks() { return socialLinks; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public List<PerformerAlias> getAliases() { return aliases; }
 }

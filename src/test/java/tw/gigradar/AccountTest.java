@@ -218,11 +218,13 @@ class AccountTest {
         User audience = users.findByEmail("audience@demo.tw").orElseThrow();
         Event event = events.findAll().get(0);
         Notification n = notifications.save(new Notification(audience, event, "霧島樂隊 有新演出"));
+        Notification orderNotification = notifications.save(new Notification(audience, "周邊訂單 #99 已成功建立"));
 
         MockHttpSession session = loginAudience();
         JsonNode list = body(call(get("/api/me/notifications"), session).andExpect(status().isOk()));
-        assertThat(list).hasSize(1);
-        assertThat(list.get(0).get("is_read").asBoolean()).isFalse();
+        assertThat(list).hasSize(2);
+        assertThat(list.findValuesAsText("message")).contains("周邊訂單 #99 已成功建立");
+        assertThat(list.findValues("event_id")).anySatisfy(eventId -> assertThat(eventId.isNull()).isTrue());
 
         // 別人不能把我的通知標成已讀
         call(post("/api/me/notifications/" + n.getId() + "/read").with(csrf()), login("band@demo.tw", DemoData.PASSWORD))
@@ -231,6 +233,8 @@ class AccountTest {
         JsonNode read = body(call(post("/api/me/notifications/" + n.getId() + "/read").with(csrf()), session)
                 .andExpect(status().isOk()));
         assertThat(read.get("is_read").asBoolean()).isTrue();
+        call(post("/api/me/notifications/" + orderNotification.getId() + "/read").with(csrf()), session)
+                .andExpect(status().isOk());
         assertThat(body(call(get("/api/me/notifications?unread_only=true"), session))).isEmpty();
     }
 

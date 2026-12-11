@@ -8,6 +8,9 @@ import java.util.List;
 import org.hibernate.annotations.CreationTimestamp;
 import tw.gigradar.model.enums.Fulfillment;
 import tw.gigradar.model.enums.OrderStatus;
+import tw.gigradar.model.enums.DeliveryMethod;
+import tw.gigradar.model.enums.ConvenienceStoreProvider;
+import tw.gigradar.model.enums.ShippingStatus;
 
 /** D6 預購訂單（主檔）。買了哪些商品記在 {@link OrderItem}（明細）。 */
 @Entity
@@ -27,7 +30,7 @@ public class Order {
     @JoinColumn(name = "performer_id", nullable = false)
     private Performer performer;
 
-    /** 取貨場次 */
+    /** 現場取貨場次；寄送訂單為空。 */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "event_id")
     private Event event;
@@ -35,6 +38,33 @@ public class Order {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private Fulfillment fulfillment = Fulfillment.pickup;
+
+    @Enumerated(EnumType.STRING)
+    private DeliveryMethod deliveryMethod;
+
+    @Enumerated(EnumType.STRING)
+    private ConvenienceStoreProvider storeProvider;
+
+    @Enumerated(EnumType.STRING)
+    private ShippingStatus shippingStatus;
+
+    @Column(length = 100)
+    private String recipientName;
+
+    @Column(length = 30)
+    private String recipientPhone;
+
+    @Column(length = 300)
+    private String shippingAddress;
+
+    @Column(length = 100)
+    private String storeName;
+
+    @Column(length = 300)
+    private String storeAddress;
+
+    @Column(precision = 10, scale = 0)
+    private BigDecimal shippingFee = BigDecimal.ZERO;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
@@ -72,6 +102,24 @@ public class Order {
     public void setEvent(Event event) { this.event = event; }
     public Fulfillment getFulfillment() { return fulfillment; }
     public void setFulfillment(Fulfillment fulfillment) { this.fulfillment = fulfillment; }
+    public DeliveryMethod getDeliveryMethod() { return deliveryMethod; }
+    public void setDeliveryMethod(DeliveryMethod deliveryMethod) { this.deliveryMethod = deliveryMethod; }
+    public ConvenienceStoreProvider getStoreProvider() { return storeProvider; }
+    public void setStoreProvider(ConvenienceStoreProvider storeProvider) { this.storeProvider = storeProvider; }
+    public ShippingStatus getShippingStatus() { return shippingStatus; }
+    public void setShippingStatus(ShippingStatus shippingStatus) { this.shippingStatus = shippingStatus; }
+    public String getRecipientName() { return recipientName; }
+    public void setRecipientName(String recipientName) { this.recipientName = recipientName; }
+    public String getRecipientPhone() { return recipientPhone; }
+    public void setRecipientPhone(String recipientPhone) { this.recipientPhone = recipientPhone; }
+    public String getShippingAddress() { return shippingAddress; }
+    public void setShippingAddress(String shippingAddress) { this.shippingAddress = shippingAddress; }
+    public String getStoreName() { return storeName; }
+    public void setStoreName(String storeName) { this.storeName = storeName; }
+    public String getStoreAddress() { return storeAddress; }
+    public void setStoreAddress(String storeAddress) { this.storeAddress = storeAddress; }
+    public BigDecimal getShippingFee() { return shippingFee; }
+    public void setShippingFee(BigDecimal shippingFee) { this.shippingFee = shippingFee; }
     public OrderStatus getStatus() { return status; }
     public void setStatus(OrderStatus status) { this.status = status; }
     public BigDecimal getTotalAmount() { return totalAmount; }

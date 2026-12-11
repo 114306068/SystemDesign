@@ -1,7 +1,7 @@
 package tw.gigradar.model.enums;
 
-/** 取貨方式 */
+/** 訂單履約方式；shipping 使用本機模擬配送，不串接物流服務。 */
 public enum Fulfillment {
-    pickup,    // 演出當天現場取貨（範疇內）
-    shipping;    // 寄送（宅配流程在範疇外，只保留欄位）
+    pickup,
+    shipping
 }

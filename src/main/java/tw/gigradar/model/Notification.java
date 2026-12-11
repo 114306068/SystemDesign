@@ -6,7 +6,7 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.OnDelete;
 import org.hibernate.annotations.OnDeleteAction;
 
-/** D5 新演出通知（2.3）。同一場演出對同一位使用者只通知一次。 */
+/** 使用者通知；演出通知關聯 event，訂單通知以訊息內容描述事件。 */
 @Entity
 @Table(
         name = "notifications",
@@ -22,8 +22,8 @@ public class Notification {
     @OnDelete(action = OnDeleteAction.CASCADE)
     private User user;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "event_id", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "event_id")
     @OnDelete(action = OnDeleteAction.CASCADE)
     private Event event;
 
@@ -44,6 +44,11 @@ public class Notification {
     public Notification(User user, Event event, String message) {
         this.user = user;
         this.event = event;
+        this.message = message;
+    }
+
+    public Notification(User user, String message) {
+        this.user = user;
         this.message = message;
     }
 

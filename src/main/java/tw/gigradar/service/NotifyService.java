@@ -10,13 +10,16 @@ import org.springframework.transaction.annotation.Transactional;
 import tw.gigradar.model.Event;
 import tw.gigradar.model.Follow;
 import tw.gigradar.model.Notification;
+import tw.gigradar.model.Order;
 import tw.gigradar.model.Performer;
+import tw.gigradar.model.User;
 import tw.gigradar.model.enums.FollowTarget;
+import tw.gigradar.model.enums.ShippingStatus;
 import tw.gigradar.repository.FollowRepository;
 import tw.gigradar.repository.NotificationRepository;
 import tw.gigradar.repository.UserRepository;
 
-/** 2.3 發送新演出通知：找出追蹤此演出表演者 / 場館 / 風格的觀眾，建立通知。 */
+/** 建立追蹤演出與周邊訂單狀態通知。 */
 @Service
 @Transactional
 public class NotifyService {
@@ -60,6 +63,39 @@ public class NotifyService {
         notifications.flush();
         // TODO(2.3)：寄 Email —— 之後加一個排程掃 emailed_at IS NULL 的通知寄出
         return userIds.size();
+    }
+
+    public void notifyOrderCreated(Order order) {
+        notifyUser(order.getUser(), "周邊訂單 #" + order.getId() + " 已成功建立，請完成模擬付款。");
+        User seller = order.getPerformer().getUser();
+        if (seller != null && !seller.getId().equals(order.getUser().getId())) {
+            notifyUser(seller, "收到新的周邊訂單 #" + order.getId() + "，請至周邊管理查看。");
+        }
+    }
+
+    public void notifyOrderPaid(Order order) {
+        notifyUser(order.getUser(), "周邊訂單 #" + order.getId() + " 已完成付款。");
+        User seller = order.getPerformer().getUser();
+        if (seller != null && !seller.getId().equals(order.getUser().getId())) {
+            notifyUser(seller, "周邊訂單 #" + order.getId() + " 已付款，可以開始備貨。");
+        }
+    }
+
+    public void notifyShippingStatus(Order order, ShippingStatus status) {
+        String message = switch (status) {
+            case shipped -> "周邊訂單 #" + order.getId() + " 已寄出。";
+            case delivered -> "周邊訂單 #" + order.getId() + " 已送達，請確認收件。";
+            case preparing -> null;
+        };
+        if (message != null) notifyUser(order.getUser(), message);
+    }
+
+    public void notifyPickupCompleted(Order order) {
+        notifyUser(order.getUser(), "周邊訂單 #" + order.getId() + " 已完成現場取貨。");
+    }
+
+    private void notifyUser(User user, String message) {
+        notifications.save(new Notification(user, message));
     }
 
     private static void addUsers(Set<Integer> userIds, List<Follow> matched) {

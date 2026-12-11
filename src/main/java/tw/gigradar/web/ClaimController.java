@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.*;
 import tw.gigradar.dto.ClaimRequests.PerformerSetup;
 import tw.gigradar.dto.ClaimRequests.VenueRegister;
 import tw.gigradar.dto.PerformerOut;
+import tw.gigradar.dto.PerformerProfileUpdate;
 import tw.gigradar.dto.VenueClaimOut;
 import tw.gigradar.dto.VenueOut;
 import tw.gigradar.security.AppUserDetails;
@@ -48,6 +49,13 @@ public class ClaimController {
     @Operation(summary = "認領表演者（填 performer_id）或建立新的（填 name、genre）")
     public PerformerOut setupPerformer(@AuthenticationPrincipal AppUserDetails me, @Valid @RequestBody PerformerSetup req) {
         return claims.setupPerformer(me, req);
+    }
+
+    @PutMapping("/me/performer")
+    @Operation(summary = "修改自己的表演者名稱、風格、簡介與社群連結")
+    public PerformerOut updatePerformerProfile(@AuthenticationPrincipal AppUserDetails me,
+                                               @Valid @RequestBody PerformerProfileUpdate req) {
+        return claims.updatePerformerProfile(me, req);
     }
 
     // ---------- 場館 ----------

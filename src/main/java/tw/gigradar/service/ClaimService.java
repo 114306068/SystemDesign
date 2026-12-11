@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import tw.gigradar.dto.ClaimRequests.PerformerSetup;
 import tw.gigradar.dto.ClaimRequests.VenueRegister;
 import tw.gigradar.dto.PerformerOut;
+import tw.gigradar.dto.PerformerProfileUpdate;
 import tw.gigradar.dto.VenueClaimOut;
 import tw.gigradar.dto.VenueOut;
 import tw.gigradar.model.Performer;
@@ -83,6 +84,23 @@ public class ClaimService {
             performer = performers.save(new Performer(name, genre));
         }
         performer.setUser(users.getReferenceById(me.getId()));
+        return PerformerOut.from(performer);
+    }
+
+    public PerformerOut updatePerformerProfile(AppUserDetails me, PerformerProfileUpdate req) {
+        guard.requireRole(me, UserRole.performer, "表演者");
+        Performer performer = performers.findByUserId(me.getId()).orElseThrow(() -> notFound("還沒有表演者資料"));
+        String name = req.name().strip();
+        if (!performer.getName().equalsIgnoreCase(name) && performers.existsByName(name)) {
+            throw conflict("已經有同名的表演者，請改用其他名稱");
+        }
+        performer.setName(name);
+        performer.setGenre(req.genre() == null || req.genre().isBlank() ? null : req.genre().strip());
+        performer.setBio(req.bio() == null || req.bio().isBlank() ? null : req.bio().strip());
+        List<String> links = req.socialLinks().stream().map(String::strip).filter(link -> !link.isEmpty()).toList();
+        performer.getSocialLinks().clear();
+        performer.getSocialLinks().addAll(links);
+        performer.setSocialUrl(links.isEmpty() ? null : links.get(0));
         return PerformerOut.from(performer);
     }
 

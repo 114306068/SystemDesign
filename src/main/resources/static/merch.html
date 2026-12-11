@@ -2,46 +2,124 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>周邊預購｜Gig Radar</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>周邊商店｜Gig Radar</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-   <header>
+  <header>
     <h1>Gig Radar <span>演出雷達</span></h1>
-    <nav>
-      <a href="index.html">演出查詢</a>
-      <a href="merch.html" class="active">周邊預購</a>
-      <a href="login.html">登入</a>
-      <a href="register.html">註冊</a>
-    </nav>
+    <nav></nav>
   </header>
 
+  <main class="shop-main">
+    <section class="shop-hero">
+      <p class="auth-eyebrow">GIG RADAR STORE</p>
+      <h2>把喜歡的演出帶回家</h2>
+      <p>探索表演者親自上架的周邊，可選擇演出現場取貨或模擬寄送。</p>
+      <div class="shop-filters">
+        <label>搜尋表演者或商品
+          <input id="shop-search" type="search" placeholder="輸入表演者或商品名稱">
+        </label>
+        <label>表演者
+          <select id="performer-filter"><option value="">所有表演者</option></select>
+        </label>
+        <label class="shop-follow-filter">
+          <input type="checkbox" id="followed-only">
+          只看追蹤的表演者
+        </label>
+      </div>
+    </section>
 
-  <main>
-    <form id="pick">
-      <label>表演者 <select name="performer"></select></label>
-    </form>
-
-    <div class="panels" style="margin-top: 1.2rem">
-      <section class="panel">
-        <h2>商品</h2>
-        <ul id="products" class="list"></ul>
+    <div class="shop-layout">
+      <section class="shop-results">
+        <div class="shop-section-heading">
+          <div>
+            <h2>周邊商品</h2>
+            <p id="shop-count" class="muted"></p>
+          </div>
+          <label class="sort-label">排序
+            <select id="product-sort">
+              <option value="followed">追蹤優先</option>
+              <option value="price-asc">價格由低至高</option>
+              <option value="price-desc">價格由高至低</option>
+              <option value="newest">最新上架</option>
+            </select>
+          </label>
+        </div>
+        <p id="shop-message" class="msg" role="status"></p>
+        <div id="product-grid" class="shop-grid"></div>
       </section>
 
-      <section class="panel">
-        <h2>預購</h2>
-        <form id="order" class="stack">
-          <label>取貨場次（演出當天現場取貨）<select name="event_id" required></select></label>
-          <p id="total">合計 NT$0</p>
-          <button type="submit">送出預購</button>
-        </form>
-        <p id="order-msg" class="msg"></p>
-        <div id="pay"></div>
-      </section>
+      <aside class="panel shop-cart">
+        <div class="shop-section-heading">
+          <h2>預購清單</h2>
+          <span id="cart-count" class="tag">0 件</span>
+        </div>
+        <p id="cart-seller" class="muted">加入商品開始預購。</p>
+        <ul id="cart-items" class="list"></ul>
+        <label>取貨／配送方式
+          <select id="fulfillment" disabled>
+            <option value="pickup">演出現場取貨</option>
+            <option value="shipping">寄送</option>
+          </select>
+        </label>
+        <div id="pickup-fields">
+          <label>演出現場取貨場次
+            <select id="pickup-event" disabled>
+              <option value="">先選擇商品</option>
+            </select>
+          </label>
+        </div>
+        <div id="shipping-fields" class="stack" hidden>
+          <label>寄送方式
+            <select id="delivery-method">
+              <option value="home_delivery">宅配（模擬運費 NT$80）</option>
+              <option value="convenience_store">超商取貨（模擬運費 NT$60）</option>
+            </select>
+          </label>
+          <label>收件人姓名
+            <input id="recipient-name" maxlength="100" autocomplete="name">
+          </label>
+          <label>收件人電話
+            <input id="recipient-phone" maxlength="30" autocomplete="tel" placeholder="09xx-xxx-xxx">
+          </label>
+          <div id="home-address-fields">
+            <label>宅配地址
+              <input id="shipping-address" maxlength="300" autocomplete="street-address">
+            </label>
+          </div>
+          <div id="store-address-fields" hidden>
+            <label>超商
+              <select id="store-provider">
+                <option value="seven_eleven">7-ELEVEN</option>
+                <option value="family_mart">全家 FamilyMart</option>
+                <option value="hi_life">萊爾富 Hi-Life</option>
+                <option value="ok_mart">OK mart</option>
+              </select>
+            </label>
+            <label>門市名稱
+              <input id="store-name" maxlength="100" placeholder="例如：台北信義店">
+            </label>
+          </div>
+        </div>
+        <div class="cart-total"><span>商品小計</span><strong id="cart-subtotal">NT$0</strong></div>
+        <div class="cart-total" id="shipping-total-row" hidden><span>模擬運費</span><strong id="shipping-total">NT$0</strong></div>
+        <div class="cart-total"><span>合計</span><strong id="cart-total">NT$0</strong></div>
+        <button id="checkout" type="button" disabled>登入並建立訂單</button>
+        <p class="muted cart-hint">同一筆訂單限同一位表演者。付款與物流均為模擬流程，不會連接金流或物流服務；送單後可使用模擬付款，寄送狀態由主辦方更新。</p>
+        <p id="order-message" class="msg" role="status"></p>
+        <div id="payment-result"></div>
+      </aside>
     </div>
   </main>
 
+  <dialog id="product-detail" class="product-dialog">
+    <button type="button" class="dialog-close secondary" id="close-detail" aria-label="關閉">關閉</button>
+    <div id="detail-content"></div>
+  </dialog>
+
+  <script src="app.js"></script>
   <script src="nav.js"></script>
   <script>
     // ---- 這頁用到的小工具（nav.js 會重畫導覽列，所以不載入 app.js，避免連結重複） ----
@@ -122,73 +200,547 @@
     // ---- 周邊預購 ----
     const $ = id => document.getElementById(id);
     let products = [];
+    let performers = [];
+    let followedPerformerIds = new Set();
+    let shopUser = null;
+    let cartPerformerId = null;
+    const cart = new Map();
+    const cartStorageKey = "gig-radar-merch-cart";
 
-    async function init() {
-      const performers = await api('/api/performers?has_products=true').catch(() => []);
-      if (!performers.length) {
-        $('pick').performer.add(new Option('目前還沒有表演者上架周邊', ''));
-        $('products').innerHTML = emptyLi('目前還沒有表演者上架周邊商品');
-        $('order').querySelector('button').disabled = true;
+    function persistCart() {
+      if (!cart.size) {
+        sessionStorage.removeItem(cartStorageKey);
         return;
       }
-      for (const p of performers) $('pick').performer.add(new Option(p.name, p.id));
-      const wanted = new URLSearchParams(location.search).get('performer');
-      if (wanted && performers.some(p => String(p.id) === wanted)) $('pick').performer.value = wanted;
-      loadPerformer();
+      sessionStorage.setItem(cartStorageKey, JSON.stringify({
+        performerId: cartPerformerId,
+        items: [...cart.entries()]
+      }));
     }
 
-    async function loadPerformer() {
-      const id = $('pick').performer.value;
-      const [list, events] = await Promise.all([
-        api(`/api/performers/${id}/products`), api(`/api/performers/${id}/events`)]);
-      products = list;
-      $('products').innerHTML = list.length ? list.map(p => `
-        <li class="product-row">
-            ${isHttpUrl(p.image_url) ? `<img class="product-thumb" src="${esc(p.image_url)}" alt="">` : '<span class="product-thumb placeholder">無圖</span>'}
-            <span style="flex:1; min-width:0;"><strong>${esc(p.name)}</strong> NT$${money(p.price)}<br>
-              <span class="muted">${esc(p.description ?? '')}${p.description ? '｜' : ''}${p.stock ? `剩 ${p.stock} 件` : '已售完'}</span></span>
-            <input class="qty" type="number" min="0" max="${Math.min(20, p.stock)}" value="0" style="width:4.5rem;"
-                   data-id="${p.id}" ${p.stock ? '' : 'disabled'} oninput="updateTotal()"></li>`).join('')
-        : emptyLi('這組表演者還沒有上架商品');
-      const sel = $('order').event_id;
-      sel.innerHTML = '';
-      for (const e of events) sel.add(new Option(`${fmtDate(e.event_date)} ${e.venue.name}`, e.id));
-      if (!events.length) sel.add(new Option('近期沒有演出，暫時不能預購', ''));
-      updateTotal();
-    }
-
-    function chosen() {
-      return [...document.querySelectorAll('.qty')]
-        .map(i => ({ product_id: Number(i.dataset.id), quantity: Number(i.value) }))
-        .filter(i => i.quantity > 0);
-    }
-
-    function updateTotal() {
-      const total = chosen().reduce((sum, i) => sum + i.quantity * products.find(p => p.id === i.product_id).price, 0);
-      $('total').textContent = `合計 NT$${money(total)}`;
-    }
-
-    $('pick').performer.addEventListener('change', () => { $('pay').innerHTML = ''; loadPerformer(); });
-
-    $('order').addEventListener('submit', async ev => {
-      ev.preventDefault();
-      const me = await meReady;
-      if (!me) { location.href = 'login.html'; return; }
+    function restoreCart() {
+      const saved = sessionStorage.getItem(cartStorageKey);
+      if (!saved) return;
       try {
-        const order = await api('/api/orders', { method: 'POST', body: {
-          event_id: Number(ev.target.event_id.value), items: chosen() } });
-        showMsg($('order-msg'), `已建立訂單 #${order.id}，付款後就會拿到取貨碼`, true);
-        $('pay').innerHTML = paymentHtml(order.payment);
-        loadPerformer();
-      } catch (e) {
-        showMsg($('order-msg'), e.message);
+        const parsed = JSON.parse(saved);
+        const performerId = Number(parsed.performerId);
+        const validItems = (Array.isArray(parsed.items) ? parsed.items : []).map(([savedKey, quantity]) => {
+          const [productId, optionId = "0"] = String(savedKey).split(":");
+          return [`${Number(productId)}:${Number(optionId)}`, Number(quantity)];
+        }).filter(([key, quantity]) => {
+          const [productId, optionId] = key.split(":").map(Number);
+          const product = products.find(item => item.id === productId);
+          const option = optionId ? product?.options?.find(item => item.id === optionId && item.active) : null;
+          const stock = option ? option.stock : product?.stock;
+          return product && product.performer_id === performerId && quantity > 0 && stock > 0
+            && (!product.options?.length || option);
+        }).map(([key, quantity]) => {
+          const [productId, optionId] = key.split(":").map(Number);
+          const product = products.find(item => item.id === productId);
+          const stock = optionId ? product.options.find(item => item.id === optionId).stock : product.stock;
+          return [key, Math.min(20, quantity, stock)];
+        });
+        cart.clear();
+        validItems.forEach(([id, quantity]) => cart.set(id, quantity));
+        cartPerformerId = cart.size ? performerId : null;
+      } catch {
+        sessionStorage.removeItem(cartStorageKey);
+      }
+    }
+
+    function safeImageUrl(value) {
+      if (!value) return "";
+      try {
+        const url = new URL(value, location.origin);
+        return ["http:", "https:"].includes(url.protocol) ? url.href : "";
+      } catch {
+        return "";
+      }
+    }
+
+    function imageMarkup(product, extraClass = "") {
+      const src = safeImageUrl(product.image_urls?.[0] || product.image_url);
+      return src
+        ? `<img class="${extraClass}" src="${esc(src)}" alt="${esc(product.name)}" loading="lazy">`
+        : `<div class="product-placeholder ${extraClass}" aria-label="尚無商品圖片"><span>GR</span></div>`;
+    }
+
+    function productCard(product) {
+      const isFollowed = followedPerformerIds.has(product.performer_id);
+      const soldOut = product.stock < 1;
+      const hasOptions = Boolean(product.options?.length);
+      return `<article class="product-card">
+        <button type="button" class="product-image-button" data-detail="${product.id}" aria-label="查看${esc(product.name)}詳情">
+          ${imageMarkup(product, "product-image")}
+          ${isFollowed ? '<span class="followed-badge">追蹤中</span>' : ""}
+        </button>
+        <div class="product-card-body">
+          <p class="product-performer">${esc(product.performer_name)}</p>
+          <button type="button" class="product-title" data-detail="${product.id}">${esc(product.name)}</button>
+          <p class="product-description">${esc(product.description || "表演者精選周邊商品")}</p>
+          <div class="product-card-bottom">
+            <strong class="product-price">${hasOptions ? "NT$" + money(product.price) + " 起" : "NT$" + money(product.price)}</strong>
+            <span class="muted">${soldOut ? "已售完" : `剩 ${product.stock} 件`}</span>
+          </div>
+          <button type="button" class="add-to-cart" ${hasOptions ? `data-detail="${product.id}"` : `data-add="${product.id}"`} ${soldOut ? "disabled" : ""}>
+            ${soldOut ? "暫時缺貨" : hasOptions ? "選擇規格" : "加入預購清單"}
+          </button>
+        </div>
+      </article>`;
+    }
+
+    function filteredProducts() {
+      const query = $("shop-search").value.trim().toLocaleLowerCase();
+      const performerId = $("performer-filter").value;
+      const followedOnly = $("followed-only").checked;
+      const sort = $("product-sort").value;
+      const matches = products.filter(product => {
+        const performerName = product.performer_name.toLocaleLowerCase();
+        const productName = product.name.toLocaleLowerCase();
+        const queryMatch = !query || performerName.includes(query) || productName.includes(query);
+        const performerMatch = !performerId || String(product.performer_id) === performerId;
+        const followedMatch = !followedOnly || followedPerformerIds.has(product.performer_id);
+        return queryMatch && performerMatch && followedMatch;
+      });
+
+      matches.sort((a, b) => {
+        if (sort === "price-asc") return Number(a.price) - Number(b.price);
+        if (sort === "price-desc") return Number(b.price) - Number(a.price);
+        if (sort === "newest") return b.id - a.id;
+        const followedOrder = Number(followedPerformerIds.has(b.performer_id)) -
+          Number(followedPerformerIds.has(a.performer_id));
+        return followedOrder || b.id - a.id;
+      });
+      return matches;
+    }
+
+    function renderProducts() {
+      const result = filteredProducts();
+      $("shop-count").textContent = `共 ${result.length} 件商品`;
+      $("product-grid").innerHTML = result.length
+        ? result.map(productCard).join("")
+        : '<div class="shop-empty"><strong>找不到符合條件的商品</strong><span>換個表演者或關鍵字再試試看。</span></div>';
+    }
+
+    function cartKey(productId, optionId = null) {
+      return `${productId}:${optionId || 0}`;
+    }
+
+    function cartLine(key, quantity) {
+      const [productId, optionId] = key.split(":").map(Number);
+      const product = products.find(item => item.id === productId);
+      const option = optionId ? product?.options?.find(item => item.id === optionId) : null;
+      return { product, option, productId, optionId: optionId || null, quantity };
+    }
+
+    function selectedShippingFee() {
+      if ($("fulfillment").value !== "shipping") return 0;
+      return $("delivery-method").value === "home_delivery" ? 80 : 60;
+    }
+
+    function updateFulfillmentFields() {
+      const hasItems = cart.size > 0;
+      const shipping = $("fulfillment").value === "shipping";
+      const convenienceStore = $("delivery-method").value === "convenience_store";
+      $("fulfillment").disabled = !hasItems;
+      $("pickup-fields").hidden = shipping;
+      $("shipping-fields").hidden = !shipping;
+      $("pickup-event").required = hasItems && !shipping;
+      $("pickup-event").disabled = !hasItems || shipping;
+      ["recipient-name", "recipient-phone"].forEach(id => {
+        $(id).disabled = !hasItems || !shipping;
+        $(id).required = hasItems && shipping;
+      });
+      $("home-address-fields").hidden = convenienceStore;
+      $("store-address-fields").hidden = !convenienceStore;
+      $("shipping-address").disabled = !hasItems || !shipping || convenienceStore;
+      $("shipping-address").required = hasItems && shipping && !convenienceStore;
+      $("store-provider").disabled = !hasItems || !shipping || !convenienceStore;
+      $("store-provider").required = hasItems && shipping && convenienceStore;
+      $("store-name").disabled = !hasItems || !shipping || !convenienceStore;
+      $("store-name").required = hasItems && shipping && convenienceStore;
+      $("shipping-total-row").hidden = !hasItems || !shipping;
+      $("shipping-total").textContent = `NT$${money(selectedShippingFee())}`;
+    }
+
+    function renderCart() {
+      const entries = [...cart.entries()];
+      const quantity = entries.reduce((sum, [, count]) => sum + count, 0);
+      const total = entries.reduce((sum, [id, count]) => {
+        const { product, option } = cartLine(id, count);
+        return sum + (product ? Number(option?.price ?? product.price) * count : 0);
+      }, 0);
+      $("cart-count").textContent = `${quantity} 件`;
+      $("cart-subtotal").textContent = `NT$${money(total)}`;
+      $("cart-total").textContent = `NT$${money(total + selectedShippingFee())}`;
+      $("cart-items").innerHTML = entries.length ? entries.map(([key, count]) => {
+        const { product, option } = cartLine(key, count);
+        const stock = option?.stock ?? product.stock;
+        const label = option ? `${esc(product.name)}（${esc(option.name)}）` : esc(product.name);
+        return `<li class="cart-item">
+          <span><strong>${label}</strong><small>NT$${money(option?.price ?? product.price)} × ${count}</small></span>
+          <span class="quantity-control">
+            <button type="button" class="secondary quantity-button" data-quantity="${key}" data-delta="-1" aria-label="減少數量">−</button>
+            <input type="number" min="1" max="${Math.min(20, stock)}" value="${count}"
+              data-quantity-input="${key}" aria-label="${esc(label)} 數量">
+            <button type="button" class="secondary quantity-button" data-quantity="${key}" data-delta="1" aria-label="增加數量" ${count >= Math.min(20, stock) ? "disabled" : ""}>＋</button>
+          </span>
+        </li>`;
+      }).join("") : '<li class="empty">清單還沒有商品。</li>';
+      $("cart-seller").textContent = cartPerformerId
+        ? `本次預購：${esc(performers.find(item => item.id === cartPerformerId)?.name || "")}`
+        : "加入商品開始預購。";
+      $("checkout").disabled = quantity === 0;
+      updateFulfillmentFields();
+    }
+
+    async function loadPickupEvents() {
+      const select = $("pickup-event");
+      select.innerHTML = "";
+      if ($("fulfillment").value === "shipping") {
+        select.add(new Option("寄送訂單不需選擇場次", ""));
+        return;
+      }
+      if (!cartPerformerId) {
+        select.add(new Option("先選擇商品", ""));
+        return;
+      }
+      const events = await api(`/api/performers/${cartPerformerId}/events`);
+      if (!events.length) {
+        select.add(new Option("近期沒有演出，暫時不能預購", ""));
+        return;
+      }
+      select.add(new Option("請選擇取貨場次", ""));
+      events.forEach(event => select.add(new Option(
+        `${fmtDate(event.event_date)} ${event.venue.name}｜${event.title}`, event.id
+      )));
+    }
+
+    async function addToCart(productId, optionId = null, quantity = 1) {
+      const product = products.find(item => item.id === productId);
+      if (!product || product.stock < 1) return;
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 20) {
+        $("order-message").className = "msg error";
+        $("order-message").textContent = "數量請輸入 1 至 20 件。";
+        return;
+      }
+      let stock = product.stock;
+      let option = null;
+      if (product.options?.length) {
+        option = product.options.find(item => item.id === Number(optionId) && item.active);
+        if (!option) {
+          $("order-message").className = "msg error";
+          $("order-message").textContent = "請選擇商品規格。";
+          return;
+        }
+        if (option.stock < 1) {
+          $("order-message").className = "msg error";
+          $("order-message").textContent = "這個規格目前缺貨。";
+          return;
+        }
+        stock = option.stock;
+      } else if (optionId) {
+        return;
+      }
+      const key = cartKey(productId, optionId);
+      const currentQuantity = cart.get(key) || 0;
+      if (currentQuantity + quantity > Math.min(20, stock)) {
+        $("order-message").className = "msg error";
+        $("order-message").textContent = `這個規格最多還能加入 ${Math.max(0, Math.min(20, stock) - currentQuantity)} 件。`;
+        return;
+      }
+      if (cartPerformerId && cartPerformerId !== product.performer_id) {
+        const previousName = performers.find(item => item.id === cartPerformerId)?.name || "其他表演者";
+        const nextName = performers.find(item => item.id === product.performer_id)?.name || "這位表演者";
+        if (!confirm(`目前清單是「${previousName}」的商品。要清空清單並改買「${nextName}」的商品嗎？`)) return;
+        cart.clear();
+      }
+      cartPerformerId = product.performer_id;
+      cart.set(key, currentQuantity + quantity);
+      persistCart();
+      $("order-message").textContent = "";
+      $("payment-result").innerHTML = "";
+      renderCart();
+      if ($("fulfillment").value === "pickup") {
+        try {
+          await loadPickupEvents();
+        } catch (error) {
+          $("order-message").className = "msg error";
+          $("order-message").textContent = error.message;
+        }
+      }
+    }
+
+    function showProductDetail(productId) {
+      const product = products.find(item => item.id === productId);
+      if (!product) return;
+      const images = product.image_urls?.length ? product.image_urls : product.image_url ? [product.image_url] : [];
+      const firstImage = safeImageUrl(images[0]);
+      const options = product.options || [];
+      $("detail-content").innerHTML = `
+        <div class="product-detail-layout">
+          <div class="product-gallery">
+            ${firstImage
+              ? `<img id="detail-main-image" class="product-detail-image" src="${esc(firstImage)}" alt="${esc(product.name)}">`
+              : imageMarkup(product, "product-detail-image")}
+            ${images.length > 1 ? `<div class="product-thumbnails">${images.map((url, index) => {
+              const src = safeImageUrl(url);
+              return src ? `<button type="button" class="product-thumbnail${index === 0 ? " active" : ""}" data-gallery-image="${esc(src)}" aria-label="查看第 ${index + 1} 張照片"><img src="${esc(src)}" alt=""></button>` : "";
+            }).join("")}</div>` : ""}
+          </div>
+          <div class="product-detail-copy">
+            <p class="product-performer">${esc(product.performer_name)}</p>
+            <h2>${esc(product.name)}</h2>
+            <p class="product-detail-description">${esc(product.description || "表演者精選周邊商品")}</p>
+            ${options.length ? `<label>選擇規格
+              <select id="detail-option" required>
+                <option value="">請選擇</option>
+                ${options.map(option => `<option value="${option.id}" data-price="${option.price}" data-stock="${option.stock}" ${option.stock < 1 ? "disabled" : ""}>${esc(option.name)}${option.stock < 1 ? "（缺貨）" : ""}</option>`).join("")}
+              </select>
+            </label>` : ""}
+            <strong id="detail-price" class="product-price">NT$${money(product.price)}</strong>
+            <p id="detail-stock" class="muted">${product.stock > 0 ? `庫存 ${product.stock} 件` : "目前缺貨"}</p>
+            <label>數量
+              <input id="detail-quantity" type="number" min="1" max="${Math.min(20, product.stock)}"
+                value="1" ${product.stock < 1 ? "disabled" : ""} required>
+            </label>
+            <button type="button" data-add="${product.id}" ${product.stock < 1 ? "disabled" : ""}>加入預購清單</button>
+          </div>
+        </div>`;
+      $("product-detail").showModal();
+        const optionSelect = $("detail-option");
+        const addButton = $("detail-content").querySelector("[data-add]");
+        const quantityInput = $("detail-quantity");
+        const setQuantityLimit = stock => {
+          const current = cart.get(cartKey(product.id, optionSelect?.value || null)) || 0;
+          const remaining = Math.min(20, stock - current);
+          quantityInput.max = String(Math.max(1, remaining));
+          quantityInput.disabled = remaining < 1;
+          quantityInput.value = String(Math.min(Number(quantityInput.value) || 1, Math.max(1, remaining)));
+          addButton.disabled = remaining < 1;
+        };
+        if (optionSelect) {
+          addButton.disabled = true;
+          optionSelect.addEventListener("change", () => {
+            const option = options.find(item => item.id === Number(optionSelect.value));
+            $("detail-price").textContent = `NT$${money(option?.price ?? product.price)}`;
+            $("detail-stock").textContent = option ? `庫存 ${option.stock} 件` : "請選擇規格";
+            setQuantityLimit(option?.stock ?? 0);
+          });
+        } else {
+          setQuantityLimit(product.stock);
+        }
+    }
+
+    async function initShop() {
+      $("shop-message").textContent = "正在載入表演者周邊…";
+      try {
+        shopUser = await currentUserPromise();
+        const [performerList, followList] = await Promise.all([
+          api("/api/performers?has_products=true"),
+          shopUser ? api("/api/me/follows").catch(() => []) : Promise.resolve([])
+        ]);
+        performers = performerList;
+        followedPerformerIds = new Set(followList
+          .filter(follow => follow.target_type === "performer" && follow.performer)
+          .map(follow => follow.performer.id));
+        $("performer-filter").innerHTML = '<option value="">所有表演者</option>' +
+          performers.map(performer => `<option value="${performer.id}">${esc(performer.name)}</option>`).join("");
+        const wantedPerformer = new URLSearchParams(location.search).get("performer");
+        if (wantedPerformer && performers.some(performer => String(performer.id) === wantedPerformer)) {
+          $("performer-filter").value = wantedPerformer;
+        }
+        const productGroups = await Promise.all(performers.map(async performer => {
+          const items = await api(`/api/performers/${performer.id}/products`);
+          return items.map(product => ({
+            ...product,
+            performer_name: performer.name,
+            image_url: product.image_url
+          }));
+        }));
+        products = productGroups.flat();
+        restoreCart();
+        $("shop-message").textContent = "";
+        renderProducts();
+        renderCart();
+        if (cartPerformerId) await loadPickupEvents();
+      } catch (error) {
+        $("shop-message").className = "msg error";
+        $("shop-message").textContent = `商品載入失敗：${error.message}`;
+      }
+    }
+
+    async function currentUserPromise() {
+      try {
+        return await currentUser();
+      } catch (error) {
+        if (error.status === 401) return null;
+        throw error;
+      }
+    }
+
+    $("product-grid").addEventListener("click", event => {
+      const addButton = event.target.closest("[data-add]");
+      if (addButton) {
+        addToCart(Number(addButton.dataset.add));
+        return;
+      }
+      const detailButton = event.target.closest("[data-detail]");
+      if (detailButton) showProductDetail(Number(detailButton.dataset.detail));
+    });
+
+    $("detail-content").addEventListener("click", event => {
+      const thumbnail = event.target.closest("[data-gallery-image]");
+      if (thumbnail) {
+        const mainImage = $("detail-main-image");
+        if (mainImage) mainImage.src = thumbnail.dataset.galleryImage;
+        $("detail-content").querySelectorAll(".product-thumbnail").forEach(button => button.classList.remove("active"));
+        thumbnail.classList.add("active");
+        return;
+      }
+      const addButton = event.target.closest("[data-add]");
+      if (addButton) {
+        const optionId = $("detail-option")?.value;
+        addToCart(Number(addButton.dataset.add), optionId ? Number(optionId) : null,
+          Number($("detail-quantity").value));
       }
     });
 
-    // 付款後到我的帳號看取貨碼
-    function reloadAll() { location.href = 'account.html'; }
+    $("cart-items").addEventListener("click", async event => {
+      const button = event.target.closest("[data-quantity]");
+      if (!button) return;
+      const key = button.dataset.quantity;
+      const { product, option } = cartLine(key, 0);
+      const count = (cart.get(key) || 0) + Number(button.dataset.delta);
+      if (count < 1) cart.delete(key);
+      else cart.set(key, Math.min(count, 20, option?.stock ?? product.stock));
+      if (!cart.size) {
+        cartPerformerId = null;
+        $("pickup-event").innerHTML = '<option value="">先選擇商品</option>';
+      }
+      persistCart();
+      renderCart();
+      if (cartPerformerId) await loadPickupEvents();
+    });
 
-    init();
+    $("cart-items").addEventListener("change", event => {
+      const input = event.target.closest("[data-quantity-input]");
+      if (!input) return;
+      const key = input.dataset.quantityInput;
+      const { product, option } = cartLine(key, 0);
+      const quantity = Number(input.value);
+      const max = Math.min(20, option?.stock ?? product.stock);
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > max) {
+        $("order-message").className = "msg error";
+        $("order-message").textContent = `數量請輸入 1 至 ${max} 件。`;
+      } else {
+        cart.set(key, quantity);
+        persistCart();
+        $("order-message").textContent = "";
+      }
+      renderCart();
+    });
+
+    $("fulfillment").addEventListener("change", async () => {
+      renderCart();
+      if ($("fulfillment").value === "pickup" && cartPerformerId) {
+        try {
+          await loadPickupEvents();
+        } catch (error) {
+          $("order-message").className = "msg error";
+          $("order-message").textContent = error.message;
+        }
+      }
+    });
+
+    $("delivery-method").addEventListener("change", renderCart);
+
+    ["shop-search", "performer-filter", "followed-only", "product-sort"].forEach(id => {
+      $(id).addEventListener(id === "shop-search" ? "input" : "change", renderProducts);
+    });
+
+    $("checkout").addEventListener("click", async () => {
+      if (!shopUser) {
+        persistCart();
+        location.href = "login.html?next=merch";
+        return;
+      }
+      const fulfillment = $("fulfillment").value;
+      const eventId = fulfillment === "pickup" ? Number($("pickup-event").value) : null;
+      if (fulfillment === "pickup" && !eventId) {
+        $("order-message").className = "msg error";
+        $("order-message").textContent = "請先選擇演出取貨場次。";
+        return;
+      }
+      const shipping = fulfillment === "shipping";
+      const deliveryMethod = $("delivery-method").value;
+      const body = {
+        fulfillment,
+        event_id: eventId,
+        items: [...cart.entries()].map(([key, quantity]) => {
+          const { productId, optionId } = cartLine(key, quantity);
+          return {
+            product_id: productId,
+            quantity,
+            ...(optionId ? { option_id: optionId } : {})
+          };
+        })
+      };
+      if (shipping) {
+        body.delivery_method = deliveryMethod;
+        body.recipient_name = $("recipient-name").value.trim();
+        body.recipient_phone = $("recipient-phone").value.trim();
+        if (deliveryMethod === "home_delivery") body.shipping_address = $("shipping-address").value.trim();
+        else {
+          body.store_provider = $("store-provider").value;
+          body.store_name = $("store-name").value.trim();
+        }
+        const shippingFields = [...$("shipping-fields").querySelectorAll("input")];
+        const missing = shippingFields.find(input => !input.disabled && input.required && !input.value.trim());
+        if (missing) {
+          missing.reportValidity();
+          return;
+        }
+      }
+      $("checkout").disabled = true;
+      try {
+        const order = await api("/api/orders", {
+          method: "POST",
+          body
+        });
+        window.dispatchEvent(new Event("gr:notifications-changed"));
+        $("order-message").className = "msg ok";
+        $("order-message").textContent = `訂單 #${order.id} 已建立，請使用下方模擬付款完成訂單。`;
+        $("payment-result").innerHTML = `${paymentHtml(order.payment)}
+          <a class="order-tracking-link" href="account.html">前往我的訂單追蹤</a>`;
+        const purchased = [...cart.entries()];
+        purchased.forEach(([key, count]) => {
+          const { product, option } = cartLine(key, count);
+          if (product) product.stock = Math.max(0, product.stock - count);
+          if (option) option.stock = Math.max(0, option.stock - count);
+        });
+        cart.clear();
+        cartPerformerId = null;
+        persistCart();
+        renderCart();
+        await loadPickupEvents();
+        renderProducts();
+      } catch (error) {
+        $("order-message").className = "msg error";
+        $("order-message").textContent = error.message;
+      } finally {
+        $("checkout").disabled = cart.size === 0;
+      }
+    });
+
+    $("close-detail").addEventListener("click", () => $("product-detail").close());
+    $("product-detail").addEventListener("click", event => {
+      if (event.target === $("product-detail")) $("product-detail").close();
+    });
+
+    function reloadAll() { location.href = "account.html"; }
+    renderCart();
+    initShop();
   </script>
 </body>
 </html>

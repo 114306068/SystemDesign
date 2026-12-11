@@ -532,7 +532,11 @@
           const name = typeof p === "string" ? p : (p?.name || "");
           const pGenre = typeof p === "object" && p?.genre ? (GENRE_LABELS[p.genre] || p.genre) : "";
           const bio = typeof p === "object" ? (p?.bio || "") : "";
-          const socialUrl = typeof p === "object" ? (p?.social_url || p?.socialUrl || "") : "";
+          const legacySocialUrl = typeof p === "object" ? (p?.social_url || p?.socialUrl || "") : "";
+          const socialLinks = typeof p === "object"
+            ? (Array.isArray(p?.social_links) ? p.social_links : legacySocialUrl ? [legacySocialUrl] : [])
+                .filter(url => /^https?:\/\//i.test(String(url)))
+            : [];
           return `
             <li class="modal-performer-item">
               <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
@@ -540,7 +544,9 @@
                 ${pGenre ? `<span class="tag" style="font-size:0.76rem;">${escapeHtml(pGenre)}</span>` : ""}
               </div>
               ${bio ? `<p class="muted" style="margin:0.35rem 0 0 0; font-size:0.86rem;">${escapeHtml(bio)}</p>` : ""}
-              ${socialUrl ? `<a href="${escapeHtml(socialUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block; margin-top:0.3rem; font-size:0.83rem; color:#2563eb;">表演者專頁 ↗</a>` : ""}
+              ${socialLinks.length ? `<div class="performer-social-links">${socialLinks.map((url, index) =>
+                `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" style="display:inline-block; margin:0.3rem 0.45rem 0 0; font-size:0.83rem; color:#2563eb;">${escapeHtml((() => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return `社群連結 ${index + 1}`; } })())} ↗</a>`
+              ).join("")}</div>` : ""}
             </li>
           `;
         }).join("");
