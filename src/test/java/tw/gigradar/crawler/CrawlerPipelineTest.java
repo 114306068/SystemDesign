@@ -100,4 +100,16 @@ class CrawlerPipelineTest {
         assertThat(events.findByEventDate(DAY).get(0).getPerformers())
                 .extracting(Performer::getName).containsExactly("謝和弦");
     }
+
+    @Test
+    void venueNameIsNotAPerformerAndOldTitlePrefixIsRemoved() {
+        CrawlSource source = crawlSources.save(new CrawlSource("測試爬蟲來源二", "test", 0));
+        String title = "北岸十週年 Take A Jam 耶誕派對";
+        pipeline.upsertEvents(source, List.of(normalize(new RawEvent(title, "北岸 LIVE HOUSE", "2027/01/15", "20:00",
+                List.of(title), "indie", null, null))));
+        // 新規則猜出的是場館名稱「北岸」，要被濾掉；舊的整串標題也要拿掉
+        pipeline.upsertEvents(source, List.of(normalize(new RawEvent(title, "北岸 LIVE HOUSE", "2027/01/15", "20:00",
+                List.of("北岸"), "indie", null, null))));
+        assertThat(events.findByEventDate(DAY).get(0).getPerformers()).isEmpty();
+    }
 }

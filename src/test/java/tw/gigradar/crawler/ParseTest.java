@@ -55,8 +55,41 @@ class ParseTest {
         assertThat(extractPerformers("古川麦 × 王雁盟《聆聽貝殼裡的宇宙》（Special Guest 橋本翼）")).containsExactly("古川麦", "王雁盟");
         assertThat(extractPerformers("《世界探戈日---探戈熠章》Momoko Aida x TANVOLUTION")).containsExactly("Momoko Aida", "TANVOLUTION");
         assertThat(extractPerformers("甲樂團《冬季專場》")).containsExactly("甲樂團");
-        assertThat(extractPerformers("Roy Patterson Quartet + Late Night Jam")).containsExactly("Roy Patterson Quartet", "Late Night Jam");
+        assertThat(extractPerformers("Roy Patterson Quartet + Late Night Jam")).containsExactly("Roy Patterson Quartet"); // Late Night Jam 是活動，不是表演者
         assertThat(extractPerformers("{Masterclass} – Uri Caine 大師班")).containsExactly("Uri Caine");
         assertThat(extractPerformers("1976")).containsExactly("1976"); // 樂團名就是年份時不能被清空
+    }
+
+    @Test
+    void extractPerformersHandlesOtherRealTitles() {
+        assertThat(extractPerformers("《古典·爵士·當代·跨界》URI CAINE TAIPEI 2026 尤里·凱恩 與新藝術管弦樂團")).containsExactly("URI CAINE");
+        assertThat(extractPerformers("《Concert》12/15–12/16｜URI CAINE &The Taiwan Jazz Ensemble 尤里・凱恩與台灣爵士樂團聯袂演出"))
+                .containsExactly("URI CAINE", "The Taiwan Jazz Ensemble 尤里・凱恩與台灣爵士樂團");
+        assertThat(extractPerformers("自然人・冬幻季限定｜昆蟲白—小白＆包子 insecteens guitar duo set")).containsExactly("昆蟲白");
+        assertThat(extractPerformers("Taiwan Original Night｜台灣原創之夜 + Late Night Jam Hosted by Michael Wang Trio")).isEmpty();
+        assertThat(extractPerformers("Roy Patterson Quartet + Late Night Jam Hosted by Michael Wang Trio"))
+                .containsExactly("Roy Patterson Quartet", "Michael Wang Trio");
+        assertThat(extractPerformers("Thomas Hu’s Xmas Quartet + Late Night Jam Hosted by Davis Tsai Trio"))
+                .containsExactly("Thomas Hu’s Xmas Quartet", "Davis Tsai Trio");
+        assertThat(extractPerformers("⟡Ἰ4河岸留言26th Take A Jam - 耶誕歐噴濺Ἰ4⟡")).isEmpty();
+        assertThat(extractPerformers("* New Year Party!* 盜魂銅管樂團 Soul Heist Brass Band")).containsExactly("盜魂銅管樂團 Soul Heist Brass Band");
+        assertThat(extractPerformers("杜郢POLO&口袋音樂Pocket Music－去浪漫化deromanticize小專場「你才浪漫，你全家都浪漫」"))
+                .containsExactly("杜郢POLO", "口袋音樂Pocket Music");
+        assertThat(extractPerformers("EGO EMO 4.0 Ego party pt.4")).isEmpty();
+        assertThat(extractPerformers("馬思唯 MASIWEI - 樂透人生 2027 巡迴演唱會 – 站 主辦單位： ICON Promotions 演出場地： Legacy TERA 演出地址："))
+                .containsExactly("馬思唯 MASIWEI");
+        assertThat(extractPerformers("《走唱計劃白皮書 S3：異國追夢》最終站｜谷川晃熙 teruki 台灣首場專場")).containsExactly("谷川晃熙 teruki");
+        assertThat(extractPerformers("【Damien Rice \"O' 25th Anniversary tour -Taipei】 主辦單位： 華貴娛樂、有種傳媒 演出場地： Legacy TER"))
+                .containsExactly("Damien Rice");
+        assertThat(extractPerformers("Swing Era Ukulele 搖擺年代烏克麗麗樂團《A Decade of Joy｜Swing Era 10th Anniversary Live》"))
+                .containsExactly("Swing Era Ukulele 搖擺年代烏克麗麗樂團");
+        assertThat(extractPerformers("Quintette du Petit Café")).containsExactly("Quintette du Petit Café");
+        assertThat(extractPerformers("《聖誕》─ 王欣茹 X 吳思岑 X 林哲安 X 謝博安 今年秋天很鮮明 換季時約朋友出去玩"))
+                .containsExactly("王欣茹", "吳思岑", "林哲安", "謝博安");
+        assertThat(extractPerformers("【王大文 「別害羞」 演唱會】")).containsExactly("王大文");
+        assertThat(extractPerformers("張倚瑄 guä 首次個人專場《TAKE26：FADE》 多虧有了時間")).containsExactly("張倚瑄 guä");
+        assertThat(extractPerformers("2027 熱NOW忘年會-場 主辦單位： 若谷股份有限公司")).isEmpty();
+        assertThat(extractPerformers("｛倒數開始的重新快樂｝守夜人&鄒序 年底，還來的及重新想起快樂。")).containsExactly("守夜人", "鄒序");
+        assertThat(extractPerformers("段芸芸 Cloudie《麻雀雖小 Little Sparrow》創作專場")).containsExactly("段芸芸 Cloudie");
     }
 }

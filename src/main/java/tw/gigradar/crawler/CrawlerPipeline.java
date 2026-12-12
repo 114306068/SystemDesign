@@ -204,6 +204,12 @@ public class CrawlerPipeline {
                 continue;
             }
 
+            // 標題裡的場館名稱不是表演者（例如「河岸留言26th Take A Jam」猜出「河岸留言」）
+            String venueKey = venue.getName().replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
+            raw = raw.withPerformers(raw.performers().stream()
+                    .filter(name -> !venueKey.contains(name.replaceAll("\\s+", "").toLowerCase(Locale.ROOT)))
+                    .toList());
+
             List<Performer> existingPerformers = raw.performers().stream()
                     .map(dedup::findPerformer)
                     .flatMap(Optional::stream)
@@ -232,9 +238,12 @@ public class CrawlerPipeline {
                 }
                 // 舊版爬蟲把整串標題當成表演者（例如「2027 謝和弦《夠愛》…」），
                 // 這次猜得比較準時，把包含新名字的舊長名稱換掉（只動爬蟲建立的演出，不碰主辦方自己發布的）
-                if (crawledBefore) existing.getPerformers().removeIf(old -> performers.stream().anyMatch(p ->
-                        !old.equals(p) && old.getName().length() > p.getName().length()
-                                && old.getName().contains(p.getName())));
+                // 舊版直接拿標題開頭當名字的（長度 12 字以上、是標題的開頭、這次沒猜到）也一併拿掉
+                String eventTitle = existing.getTitle() == null ? "" : existing.getTitle();
+                if (crawledBefore) existing.getPerformers().removeIf(old -> !performers.contains(old)
+                        && ((old.getName().length() >= 12 && eventTitle.startsWith(old.getName()))
+                            || performers.stream().anyMatch(p -> old.getName().length() > p.getName().length()
+                                    && old.getName().contains(p.getName()))));
                 for (Performer p : performers) {
                     if (!existing.getPerformers().contains(p)) existing.getPerformers().add(p);
                 }

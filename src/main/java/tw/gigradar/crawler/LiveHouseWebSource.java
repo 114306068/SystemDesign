@@ -741,37 +741,80 @@ public class LiveHouseWebSource implements Source {
 
     /** 標題裡這些字之後通常是節目名稱，不是表演者名字。 */
     private static final Pattern PERFORMER_NAME_STOP = Pattern.compile(
-            "\\d+\\s*週年|首張|新專輯|專輯|發片|巡迴|演唱會|音樂會|專場|簽唱|見面會|大師班"
-                    + "|\\b(?:World\\s+|Live\\s+)?Tour\\b|演出$",
+            "[\\d一二三四五六七八九十百]+\\s*[週周]年|\\d+(?:st|nd|rd|th)\\b|Anniversary"
+                    + "|首張|新專輯|專輯|發片|巡迴|演唱會|音樂會|講唱會|首次|(?:台灣|台北|全台)?首場|專場|簽唱|見面會|大師班|聯袂"
+                    + "|\\b(?:World\\s+|Live\\s+)?Tour\\b|\\s(?:19|20)\\d{2}\\b|\\b(?:TAIPEI|Taipei)\\b|台北場|[\"“]|演出$",
             Pattern.CASE_INSENSITIVE);
+
+    /** 整段是活動名稱而不是表演者時會有的字，例如「冬幻季限定」「台灣原創之夜」「最終站」「New Year Party」。 */
+    private static final Pattern EVENT_SEGMENT = Pattern.compile(
+            "限定|之夜|站$|計劃|大會|耶誕|聖誕|忘年會|跨年|\\bNight\\b|\\bParty\\b|\\bJam\\b", Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern CJK_NAME_THEN_TEXT = Pattern.compile("^(\\p{IsHan}{2,4})\\s+\\p{IsHan}.*$");
+
+    /** 括號類：裡面通常是節目名稱，當作斷點。 */
+    private static final String BRACKETS = "《[^》]*》|【[^】]*】|「[^」]*」|\\([^)]*\\)|（[^）]*）|\\{[^}]*\\}|｛[^｝]*｝|\\*[^*]*\\*";
 
     /**
      * 從演出標題猜表演者。例如「2027 謝和弦《夠愛》20週年巡迴演唱會 R-chord Love Enough Live Tour」只取「謝和弦」：
-     * 括號（《》【】「」()（）{}）當作斷點只看第一段、拿掉開頭年份、「主辦單位：…」，
-     * 再從「巡迴、演唱會、專場、首張…」這類字前面截斷。
+     * <ol>
+     *   <li>拿掉「主辦單位：…」「演出場地：…」之後的字、日期（12/15–12/16）、裝飾符號、「Late Night Jam Hosted by」。</li>
+     *   <li>括號當斷點只看第一段；整個標題都在括號裡時才用括號裡的字。</li>
+     *   <li>再用「｜ - — －」切段，跳過像活動名稱的段落（限定、之夜、最終站、Party…）。</li>
+     *   <li>拿掉開頭年份，遇到「巡迴、演唱會、專場、首張、週年、Tour…」或句號逗號就截斷。</li>
+     *   <li>用「× x / feat. & + 、」分成多位表演者。整段都是活動名稱時回傳空清單。</li>
+     * </ol>
      */
     @SuppressWarnings("null")
     static List<String> extractPerformers(String title) {
-        String t = title.replaceAll("(?:主辦|協辦|承辦|贊助)單位\\s*[:：].*$", "").trim();
-        String main = Arrays.stream(t.split("《[^》]*》|【[^】]*】|「[^」]*」|\\([^)]*\\)|（[^）]*）|\\{[^}]*\\}"))
+        String t = title
+                .replaceAll("(?:主辦|協辦|承辦|贊助)單位\\s*[:：].*$", "")
+                .replaceAll("演出(?:場地|地址)\\s*[:：].*$", "")
+                .replaceAll("(?i)Late\\s+Night\\s+Jam\\s+Hosted\\s+by\\s+", "")
+                .replaceAll("\\d{1,2}/\\d{1,2}(?:\\s*[–\\-~～]\\s*\\d{1,2}/\\d{1,2})?", " ")
+                .replaceAll("[⟡⊹࣪˖✦✧★☆♪♫❤️]+", " ")
+                .replaceAll("[\\p{So}\\p{Cn}]+", " ")
+                .trim();
+        String main = firstSegment(t.split(BRACKETS));
+        if (main.isBlank()) {
+            // 整個標題都在括號裡，例如「【Damien Rice "O' 25th Anniversary tour】」
+            Matcher inner = Pattern.compile(BRACKETS).matcher(t);
+            String innerText = inner.find() ? inner.group().substring(1, inner.group().length() - 1).trim() : "";
+            String innerFirst = firstSegment(innerText.split(BRACKETS));
+            main = innerFirst.isBlank() ? innerText : innerFirst;
+        }
+
+        List<String> segments = Arrays.stream(main.split("\\s*[｜|]\\s*|\\s+[-–—－]\\s*|\\s*[–—－]\\s*|\\s*——\\s*"))
                 .map(String::trim)
-                .filter(s -> !s.isBlank())
-                .findFirst()
-                .orElse("");
+                .filter(seg -> !seg.isBlank())
+                .toList();
+        // 有好幾段時跳過像活動名稱的段落；只有一段時留著，後面再逐個名字過濾
+        main = segments.size() == 1 ? segments.get(0)
+                : segments.stream().filter(seg -> !EVENT_SEGMENT.matcher(seg).find()).findFirst().orElse("");
+        if (main.isBlank()) return List.of();
+
         String withoutYear = main.replaceFirst("^(?:19|20)\\d{2}\\s*年?\\s*", "");
         if (!withoutYear.isBlank()) main = withoutYear;
+        main = main.split("[。，！？!?,]")[0];
         Matcher stop = PERFORMER_NAME_STOP.matcher(main);
         if (stop.find() && stop.start() >= 2) main = main.substring(0, stop.start());
-        main = main.replaceAll("^[\\s\\-–—:：|｜,，]+|[\\s\\-–—:：|｜,，]+$", "");
-        if (main.isBlank()) main = title;
+        main = main.replaceAll("^[\\s\\-–—:：|｜,，、*]+|[\\s\\-–—:：|｜,，、*]+$", "");
+        if (main.isBlank()) return List.of();
 
-        String[] parts = main.split("\\s*(?:×|x|X|/|w/|W/|feat\\.|FEAT\\.|&|\\+|、)\\s*");
+        String[] parts = main.split("\\s+[xX×]\\s+|\\s*×\\s*|\\s*/\\s*|\\s*(?:w/|W/|feat\\.?|FEAT\\.?|ft\\.)\\s*|\\s*[&＆+、]\\s*");
         List<String> names = Arrays.stream(parts)
                 .map(String::trim)
-                .filter(s -> s.length() >= 2 && s.length() <= 40)
+                // 「謝博安 今年秋天很鮮明…」「鄒序 年底」：中文名字後面接空白和一段中文，只留名字
+                .map(name -> CJK_NAME_THEN_TEXT.matcher(name).replaceFirst("$1"))
+                .filter(name -> name.length() >= 2 && name.length() <= 40)
+                .filter(name -> !EVENT_SEGMENT.matcher(name).find())
                 .distinct()
                 .toList();
-        if (!names.isEmpty()) return names;
-        return List.of(main.length() > 40 ? main.substring(0, 40).trim() : main);
+        if (!names.isEmpty() || EVENT_SEGMENT.matcher(main).find()) return names;
+        return main.length() >= 2 ? List.of(main.length() > 40 ? main.substring(0, 40).trim() : main) : List.of();
+    }
+
+    private static String firstSegment(String[] parts) {
+        return Arrays.stream(parts).map(String::trim).filter(part -> !part.isBlank()).findFirst().orElse("");
     }
 }

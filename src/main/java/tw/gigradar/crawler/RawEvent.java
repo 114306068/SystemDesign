@@ -36,4 +36,9 @@ public record RawEvent(
             String sourceUrl) {
         this(title, venueName, dateText, timeText, performers, genre, ticketUrl, sourceUrl, null);
     }
+
+    /** 換掉表演者清單，其他欄位不變。 */
+    public RawEvent withPerformers(List<String> newPerformers) {
+        return new RawEvent(title, venueName, dateText, timeText, newPerformers, genre, ticketUrl, sourceUrl, description);
+    }
 }
