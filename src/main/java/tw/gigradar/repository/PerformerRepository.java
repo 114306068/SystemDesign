@@ -9,6 +9,11 @@ import tw.gigradar.model.Performer;
 public interface PerformerRepository extends JpaRepository<Performer, Integer> {
     List<Performer> findAllByOrderByNameAsc();
 
+    /** 有演出或已被帳號認領的表演者；爬蟲舊版留下、已經沒有演出的長名稱不會列出。 */
+    @Query("select p from Performer p where p.user is not null"
+            + " or exists (select e from Event e join e.performers ep where ep = p) order by p.name")
+    List<Performer> findListed();
+
     /** 這個帳號認領的表演者（一個帳號最多一團）。 */
     Optional<Performer> findByUserId(Integer userId);
 

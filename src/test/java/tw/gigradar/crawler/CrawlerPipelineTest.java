@@ -19,6 +19,7 @@ import tw.gigradar.model.Performer;
 import tw.gigradar.repository.CrawlSourceRepository;
 import tw.gigradar.repository.EventRepository;
 import tw.gigradar.repository.NotificationRepository;
+import tw.gigradar.repository.PerformerRepository;
 import tw.gigradar.support.TestDemoData;
 import tw.gigradar.task.DemoData;
 
@@ -34,6 +35,7 @@ class CrawlerPipelineTest {
     @Autowired EventRepository events;
     @Autowired NotificationRepository notifications;
     @Autowired CrawlSourceRepository crawlSources;
+    @Autowired PerformerRepository performerRepo;
     @Autowired TestDemoData demoData;
 
     @BeforeEach
@@ -99,6 +101,9 @@ class CrawlerPipelineTest {
         assertThat(result.merged).isEqualTo(1);
         assertThat(events.findByEventDate(DAY).get(0).getPerformers())
                 .extracting(Performer::getName).containsExactly("謝和弦");
+        // 舊的長名稱已經沒有演出，追蹤選單（/api/performers）不再列出
+        assertThat(performerRepo.findListed()).extracting(Performer::getName)
+                .contains("謝和弦").doesNotContain(title.substring(0, 40));
     }
 
     @Test

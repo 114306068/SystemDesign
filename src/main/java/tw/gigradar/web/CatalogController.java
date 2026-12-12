@@ -127,7 +127,7 @@ public class CatalogController {
     @Transactional(readOnly = true)
     public List<PerformerOut> performers(
             @RequestParam(name = "has_products", defaultValue = "false") boolean hasProducts) {
-        var list = hasProducts ? performers.findWithActiveProducts() : performers.findAllByOrderByNameAsc();
+        var list = hasProducts ? performers.findWithActiveProducts() : performers.findListed();
         return list.stream().map(PerformerOut::from).toList();
     }
 
