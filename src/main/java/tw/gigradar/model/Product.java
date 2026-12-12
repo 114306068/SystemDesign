@@ -4,7 +4,9 @@ import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import org.hibernate.annotations.CreationTimestamp;
 
 /** D6 周邊商品。 */
@@ -45,6 +47,14 @@ public class Product {
     @OrderBy("id ASC")
     private List<ProductOption> options = new ArrayList<>();
 
+    /** 這件商品在哪些演出場次販售（觀眾先選場次，再看該場的商品）。 */
+    @ManyToMany
+    @JoinTable(
+            name = "product_events",
+            joinColumns = @JoinColumn(name = "product_id"),
+            inverseJoinColumns = @JoinColumn(name = "event_id"))
+    private Set<Event> events = new LinkedHashSet<>();
+
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
 
@@ -75,6 +85,7 @@ public class Product {
     public void setImageUrl(String imageUrl) { this.imageUrl = imageUrl; }
     public List<String> getImageUrls() { return imageUrls; }
     public List<ProductOption> getOptions() { return options; }
+    public Set<Event> getEvents() { return events; }
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }
     public LocalDateTime getCreatedAt() { return createdAt; }

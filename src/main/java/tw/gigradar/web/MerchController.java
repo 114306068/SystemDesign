@@ -48,6 +48,18 @@ public class MerchController {
         return products.findByPerformerIdAndActiveTrueOrderByIdAsc(performerId).stream().map(ProductOut::from).toList();
     }
 
+    @GetMapping("/merch/events")
+    @Operation(summary = "之後有販售周邊的演出場次（預購第一步：先選場次，不用登入）")
+    public List<tw.gigradar.dto.EventOut> merchEvents() {
+        return merch.merchEvents();
+    }
+
+    @GetMapping("/events/{eventId}/products")
+    @Operation(summary = "這場演出販售中的商品（預購第二步，不用登入）")
+    public List<ProductOut> eventProducts(@PathVariable int eventId) {
+        return merch.eventProducts(eventId);
+    }
+
     @PostMapping(value = "/me/products/images", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(summary = "上傳自己的周邊商品照片")
     public ProductImageUploadOut uploadProductImage(@AuthenticationPrincipal AppUserDetails me,

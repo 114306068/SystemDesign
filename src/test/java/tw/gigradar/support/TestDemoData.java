@@ -172,6 +172,11 @@ public class TestDemoData {
                 new Product(p.get(0), "霧島 巡演 T-shirt", BigDecimal.valueOf(650), 40),
                 new Product(p.get(0), "霧島 首張 EP（CD）", BigDecimal.valueOf(400), 60),
                 new Product(p.get(1), "藍調三重奏 帆布袋", BigDecimal.valueOf(350), 25)));
+        // 周邊在該表演者自己的每一場演出都有販售
+        demoProducts.forEach(product -> demoEvents.stream()
+                .filter(event -> event.getPerformers().contains(product.getPerformer()))
+                .forEach(event -> product.getEvents().add(event)));
+        products.saveAll(demoProducts);
 
         rules.saveAll(List.of(
                 new CommissionRule(CommissionRuleType.match, new BigDecimal("0.10"), today.minusDays(30), admin),
