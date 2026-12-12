@@ -682,4 +682,31 @@ class ModulesTest {
         // 自己不能加開管理者身分
         send(band, "/api/me/roles", Map.of("role", "admin"), status().isBadRequest());
     }
+
+    @Test
+    void venueCreatedByVenueAccountNeedsApprovalBeforePublishingSlots() throws Exception {
+        MockHttpSession newVenue = (MockHttpSession) mvc.perform(post("/api/auth/register").with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
+                                "email", "new-venue@example.test", "password", "testpass123",
+                                "display_name", "新場地方", "role", "venue"))))
+                .andExpect(status().isCreated()).andReturn().getRequest().getSession(false);
+        JsonNode created = send(newVenue, "/api/venues", Map.of(
+                "name", "測試新場館", "district", "大安區", "address", "台北市大安區測試路 1 號", "capacity", 120),
+                status().isCreated());
+        int venueId = created.get("id").asInt();
+        assertThat(created.get("claim_status").asText()).isEqualTo("pending");
+
+        Map<String, Object> slot = Map.of("venue_id", venueId, "slot_date", "2027-03-01", "start_time", "19:00",
+                "end_time", "22:00", "rent", 20000, "allow_co_performance", false, "max_performers", 1);
+        send(newVenue, "/api/slots", slot, status().isForbidden());
+        assertThat(fetch(admin, "/api/admin/venue-claims").findValuesAsText("name")).contains("測試新場館");
+
+        // Email 未驗證、沒有技術規格表 → 不能核准
+        send(admin, "/api/admin/venues/" + venueId + "/approve", null, status().isConflict());
+        users.findByEmail("new-venue@example.test").orElseThrow().setEmailVerified(true);
+        uploadTechSpec(newVenue, venueId);
+        send(admin, "/api/admin/venues/" + venueId + "/approve", null, status().isOk());
+
+        send(newVenue, "/api/slots", slot, status().isCreated());
+    }
 }

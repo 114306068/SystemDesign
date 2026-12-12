@@ -106,7 +106,9 @@ public class CatalogController {
         venue.setAddress(req.address().trim());
         venue.setCapacity(req.capacity());
         venue.setOwner(owner);
-        venue.setClaimStatus(ClaimStatus.approved);
+        // 場地方自己建立的場館要等管理者審核（Email 驗證 + 技術規格表）通過後才能發布檔期
+        boolean byAdmin = me.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+        venue.setClaimStatus(byAdmin ? ClaimStatus.approved : ClaimStatus.pending);
 
         return VenueOut.from(venues.save(venue));
     }
