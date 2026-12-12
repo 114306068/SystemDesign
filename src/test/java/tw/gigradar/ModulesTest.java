@@ -342,17 +342,9 @@ class ModulesTest {
     void performerManagesProducts() throws Exception {
         int kirishima = idOf(fetch(null, "/api/performers"), "/name", "霧島樂隊");
         int blueTrio = idOf(fetch(null, "/api/performers"), "/name", "藍調三重奏");
-        int kirishimaEvent = fetch(null, "/api/performers/" + kirishima + "/events").get(0).get("id").asInt();
-        int blueEvent = fetch(null, "/api/performers/" + blueTrio + "/events").get(0).get("id").asInt();
-        Map<String, Object> poster = Map.of("name", "簽名海報", "price", 300, "stock", 10, "event_ids", List.of(kirishimaEvent));
+        Map<String, Object> poster = Map.of("name", "簽名海報", "price", 300, "stock", 10);
         send(band, "/api/performers/" + blueTrio + "/products", poster, status().isForbidden());
-        // 一定要選販售場次，而且只能選自己的演出
-        send(band, "/api/performers/" + kirishima + "/products",
-                Map.of("name", "簽名海報", "price", 300, "stock", 10), status().isBadRequest());
-        send(band, "/api/performers/" + kirishima + "/products",
-                Map.of("name", "簽名海報", "price", 300, "stock", 10, "event_ids", List.of(blueEvent)), status().isBadRequest());
         JsonNode created = send(band, "/api/performers/" + kirishima + "/products", poster, status().isCreated());
-        assertThat(created.get("event_ids").get(0).asInt()).isEqualTo(kirishimaEvent);
         send(band, "/api/performers/" + kirishima + "/products", Map.of("name", "", "price", 0, "stock", -1),
                 status().isBadRequest());
 
@@ -369,11 +361,9 @@ class ModulesTest {
 
         // 圖片網址只接受 http(s)，避免在頁面上被當成程式執行
         send(band, "/api/performers/" + kirishima + "/products",
-                Map.of("name", "貼紙", "price", 50, "stock", 5, "image_url", "javascript:alert(1)",
-                        "event_ids", List.of(kirishimaEvent)), status().isBadRequest());
+                Map.of("name", "貼紙", "price", 50, "stock", 5, "image_url", "javascript:alert(1)"), status().isBadRequest());
         JsonNode withImage = send(band, "/api/performers/" + kirishima + "/products",
-                Map.of("name", "貼紙", "price", 50, "stock", 5, "image_url", "https://example.com/sticker.png",
-                        "event_ids", List.of(kirishimaEvent)),
+                Map.of("name", "貼紙", "price", 50, "stock", 5, "image_url", "https://example.com/sticker.png"),
                 status().isCreated());
         assertThat(withImage.get("image_url").asText()).isEqualTo("https://example.com/sticker.png");
     }
@@ -427,9 +417,8 @@ class ModulesTest {
     }
 
     @Test
-    void productOptionsImagesAndPickupOnlyOrder() throws Exception {
+    void productOptionsImagesAndShippingOrder() throws Exception {
         int kirishima = idOf(fetch(null, "/api/performers"), "/name", "霧島樂隊");
-        int eventId = fetch(null, "/api/performers/" + kirishima + "/events").get(0).get("id").asInt();
         JsonNode created = send(band, "/api/performers/" + kirishima + "/products", Map.of(
                 "name", "多規格巡演上衣",
                 "description", "尺寸與顏色可選",
@@ -438,93 +427,74 @@ class ModulesTest {
                 "image_urls", List.of("https://example.com/shirt-front.jpg", "https://example.com/shirt-back.jpg"),
                 "options", List.of(
                         Map.of("name", "S / 黑色", "price", 300, "stock", 2),
-                        Map.of("name", "M / 白色", "price", 350, "stock", 4)),
-                "event_ids", List.of(eventId)),
+                        Map.of("name", "M / 白色", "price", 350, "stock", 4))),
                 status().isCreated());
         assertThat(created.get("price").asInt()).isEqualTo(300);
         assertThat(created.get("stock").asInt()).isEqualTo(6);
         assertThat(created.get("image_urls").get(0).asText()).isEqualTo("https://example.com/shirt-front.jpg");
         assertThat(created.get("image_urls").get(1).asText()).isEqualTo("https://example.com/shirt-back.jpg");
         JsonNode firstOption = created.get("options").get(0);
-        Map<String, Object> item = Map.of("product_id", created.get("id").asInt(),
-                "option_id", firstOption.get("id").asInt(), "quantity", 1);
 
-        // 宅配／超商已停用，一律演出當天現場取貨
-        send(audience, "/api/orders", Map.of(
+        JsonNode order = send(audience, "/api/orders", Map.of(
                 "fulfillment", "shipping",
                 "delivery_method", "convenience_store",
                 "recipient_name", "小明",
                 "recipient_phone", "0912345678",
                 "store_provider", "family_mart",
                 "store_name", "台北示範店",
-                "items", List.of(item)),
-                status().isBadRequest());
-        send(audience, "/api/orders", Map.of("items", List.of(item)), status().isBadRequest()); // 沒選場次
-
-        JsonNode order = send(audience, "/api/orders", Map.of("event_id", eventId, "items", List.of(item)),
+                "items", List.of(Map.of("product_id", created.get("id").asInt(),
+                        "option_id", firstOption.get("id").asInt(), "quantity", 1))),
                 status().isCreated());
-        assertThat(order.get("fulfillment").asText()).isEqualTo("pickup");
-        assertThat(order.at("/event/id").asInt()).isEqualTo(eventId);
-        assertThat(order.get("shipping_fee").asInt()).isZero();
-        assertThat(order.get("total_amount").asInt()).isEqualTo(300);
+        assertThat(order.get("event").isNull()).isTrue();
+        assertThat(order.get("fulfillment").asText()).isEqualTo("shipping");
+        assertThat(order.get("shipping_fee").asInt()).isEqualTo(60);
+        assertThat(order.get("total_amount").asInt()).isEqualTo(360);
         assertThat(order.at("/items/0/option_name").asText()).isEqualTo("S / 黑色");
+        assertThat(order.get("store_provider").asText()).isEqualTo("family_mart");
+        assertThat(order.get("store_name").asText()).isEqualTo("台北示範店");
+        assertThat(order.get("store_address").isNull()).isTrue();
+        assertThat(fetch(audience, "/api/me/orders").findValuesAsText("store_provider")).contains("family_mart");
         String orderCreatedMessage = "周邊訂單 #" + order.get("id").asInt() + " 已成功建立，請完成模擬付款。";
         assertThat(fetch(audience, "/api/me/notifications").findValuesAsText("message"))
                 .contains(orderCreatedMessage);
         assertThat(fetch(band, "/api/me/notifications").findValuesAsText("message"))
                 .contains("收到新的周邊訂單 #" + order.get("id").asInt() + "，請至周邊管理查看。");
 
+        JsonNode homeDelivery = send(audience, "/api/orders", Map.of(
+                "fulfillment", "shipping",
+                "delivery_method", "home_delivery",
+                "recipient_name", "小華",
+                "recipient_phone", "0912345678",
+                "shipping_address", "台北市大安區測試路 2 號",
+                "items", List.of(Map.of("product_id", created.get("id").asInt(),
+                        "option_id", created.get("options").get(1).get("id").asInt(), "quantity", 1))),
+                status().isCreated());
+        assertThat(homeDelivery.get("shipping_fee").asInt()).isEqualTo(80);
+        assertThat(homeDelivery.get("total_amount").asInt()).isEqualTo(430);
+        assertThat(homeDelivery.get("shipping_address").asText()).isEqualTo("台北市大安區測試路 2 號");
+
+        call(band, put("/api/me/merch/orders/" + order.get("id").asInt() + "/shipping-status"),
+                Map.of("status", "delivered"), status().isConflict());
         int txnId = order.at("/payment/id").asInt();
         send(audience, "/api/payments/" + txnId + "/mock-pay", Map.of("success", true), status().isOk());
         assertThat(fetch(audience, "/api/me/notifications").findValuesAsText("message"))
                 .contains("周邊訂單 #" + order.get("id").asInt() + " 已完成付款。");
-        // 現場取貨的訂單沒有配送狀態可以更新
+        assertThat(fetch(band, "/api/me/notifications").findValuesAsText("message"))
+                .contains("周邊訂單 #" + order.get("id").asInt() + " 已付款，可以開始備貨。");
+        JsonNode shipping = call(band, put("/api/me/merch/orders/" + order.get("id").asInt() + "/shipping-status"),
+                Map.of("status", "shipped"), status().isOk());
+        assertThat(shipping.get("shipping_status").asText()).isEqualTo("shipped");
+        assertThat(fetch(audience, "/api/me/notifications").findValuesAsText("message"))
+                .contains("周邊訂單 #" + order.get("id").asInt() + " 已寄出。");
+        assertThat(fetch(band, "/api/me/merch/sales").at("/recent_orders").findValuesAsText("recipient_name"))
+                .contains("小明", "小華");
         call(band, put("/api/me/merch/orders/" + order.get("id").asInt() + "/shipping-status"),
-                Map.of("status", "shipped"), status().isBadRequest());
-    }
+                Map.of("status", "delivered"), status().isOk());
+        assertThat(fetch(audience, "/api/me/notifications").findValuesAsText("message"))
+                .contains("周邊訂單 #" + order.get("id").asInt() + " 已送達，請確認收件。");
+        call(audience, put("/api/me/merch/orders/" + order.get("id").asInt() + "/shipping-status"),
+                Map.of("status", "delivered"), status().isForbidden());
 
-    @Test
-    void preorderStartsFromEventAndOnlyItsProducts() throws Exception {
-        int kirishima = idOf(fetch(null, "/api/performers"), "/name", "霧島樂隊");
-        JsonNode kirishimaEvents = fetch(null, "/api/performers/" + kirishima + "/events");
-        int firstEvent = kirishimaEvents.get(0).get("id").asInt();
-        int secondEvent = kirishimaEvents.get(1).get("id").asInt();
-
-        // 第一步：有賣周邊的場次（不用登入）
-        assertThat(fetch(null, "/api/merch/events").findValuesAsText("id"))
-                .contains(String.valueOf(firstEvent), String.valueOf(secondEvent));
-
-        // 只在第一場販售的限定商品
-        JsonNode limited = send(band, "/api/performers/" + kirishima + "/products",
-                Map.of("name", "首場限定手環", "price", 200, "stock", 10, "event_ids", List.of(firstEvent)),
-                status().isCreated());
-        int limitedId = limited.get("id").asInt();
-
-        // 第二步：該場次的商品
-        JsonNode firstProducts = fetch(null, "/api/events/" + firstEvent + "/products");
-        assertThat(firstProducts.findValuesAsText("name")).contains("首場限定手環", "霧島 巡演 T-shirt");
-        assertThat(firstProducts.findValuesAsText("performer_name")).contains("霧島樂隊");
-        assertThat(fetch(null, "/api/events/" + secondEvent + "/products").findValuesAsText("name"))
-                .doesNotContain("首場限定手環");
-        call(null, get("/api/events/999999/products"), null, status().isNotFound());
-
-        // 不在這場販售的商品不能用這場預購
-        send(audience, "/api/orders", Map.of("event_id", secondEvent,
-                "items", List.of(Map.of("product_id", limitedId, "quantity", 1))), status().isBadRequest());
-        send(audience, "/api/orders", Map.of("event_id", firstEvent,
-                "items", List.of(Map.of("product_id", limitedId, "quantity", 1))), status().isCreated());
-
-        // 修改時沒帶 event_ids 就沿用原本的場次；帶空陣列則拒絕
-        call(band, put("/api/products/" + limitedId),
-                Map.of("name", "首場限定手環", "price", 200, "stock", 9), status().isOk());
-        assertThat(fetch(null, "/api/events/" + firstEvent + "/products").findValuesAsText("name")).contains("首場限定手環");
-        call(band, put("/api/products/" + limitedId),
-                Map.of("name", "首場限定手環", "price", 200, "stock", 9, "event_ids", List.of()), status().isBadRequest());
-        // 改到第二場後，第一場就看不到
-        call(band, put("/api/products/" + limitedId),
-                Map.of("name", "首場限定手環", "price", 200, "stock", 9, "event_ids", List.of(secondEvent)), status().isOk());
-        assertThat(fetch(null, "/api/events/" + firstEvent + "/products").findValuesAsText("name")).doesNotContain("首場限定手環");
-        assertThat(fetch(null, "/api/events/" + secondEvent + "/products").findValuesAsText("name")).contains("首場限定手環");
     }
 
     // ---------- 5.0 抽成、曝光、報表 ----------

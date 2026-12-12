@@ -22,6 +22,7 @@ import tw.gigradar.dto.MerchSalesOut.ProductSales;
 import tw.gigradar.dto.MerchSalesOut.RecentOrder;
 import tw.gigradar.dto.ProductOut;
 import tw.gigradar.model.*;
+import tw.gigradar.model.enums.DeliveryMethod;
 import tw.gigradar.model.enums.Fulfillment;
 import tw.gigradar.model.enums.OrderStatus;
 import tw.gigradar.model.enums.PaymentStatus;
@@ -33,9 +34,8 @@ import tw.gigradar.security.AppUserDetails;
  * 4.0 處理周邊預購。
  *
  * <pre>
- * 4.1 表演者上架商品，並選擇在哪些自己的演出場次販售
- * 4.2 觀眾先選演出場次，再預購該場販售的商品（一律演出當天現場取貨）：
- *     檢查庫存、鎖定單價、扣庫存、產生取貨碼 → 建立待付款交易（5.1）
+ * 4.1 表演者上架商品
+ * 4.2 觀眾預購：檢查庫存、鎖定單價、扣庫存、產生取貨碼 → 建立待付款交易（5.1）
  *     付款成功（5.3）後訂單變成 paid，才看得到取貨碼
  * 4.3 演出當天：表演者看取貨清單，輸入觀眾的取貨碼核銷（picked_up）
  * </pre>
@@ -43,6 +43,9 @@ import tw.gigradar.security.AppUserDetails;
 @Service
 @Transactional
 public class MerchService {
+
+    private static final BigDecimal HOME_DELIVERY_FEE = BigDecimal.valueOf(80);
+    private static final BigDecimal CONVENIENCE_STORE_FEE = BigDecimal.valueOf(60);
 
     /** 取貨碼字元：去掉容易看錯的 0 / O / 1 / I */
     private static final String CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -132,10 +135,8 @@ public class MerchService {
     public ProductOut addProduct(AppUserDetails me, Integer performerId, ProductRequest req) {
         Performer performer = guard.myPerformer(me);
         if (!performer.getId().equals(performerId)) throw forbidden("只能上架自己的商品");
-        if (req.eventIds() == null || req.eventIds().isEmpty()) throw badRequest("請至少選擇一個販售場次");
         Product product = new Product(performer, req.name().strip(), req.price(), req.stock());
         apply(product, req);
-        applyEvents(product, performer, req.eventIds());
         return ProductOut.from(products.save(product));
     }
 
@@ -146,40 +147,7 @@ public class MerchService {
                 .orElseThrow(() -> notFound("找不到這個商品"));
         product.setName(req.name().strip());
         apply(product, req);
-        if (req.eventIds() != null) {
-            if (req.eventIds().isEmpty()) throw badRequest("請至少選擇一個販售場次");
-            applyEvents(product, performer, req.eventIds());
-        }
         return ProductOut.from(product);
-    }
-
-    /** 販售場次只能是自己的演出；新加入的場次不能是已經結束的演出（原本就有的舊場次可以保留）。 */
-    private void applyEvents(Product product, Performer performer, List<Integer> eventIds) {
-        java.util.Set<Event> chosen = new java.util.LinkedHashSet<>();
-        for (Integer eventId : new java.util.LinkedHashSet<>(eventIds)) {
-            Event event = events.findById(eventId).orElseThrow(() -> notFound("找不到販售場次"));
-            if (!event.getPerformers().contains(performer)) throw badRequest("販售場次必須是你自己的演出");
-            if (!product.getEvents().contains(event) && event.getEventDate().isBefore(LocalDate.now())) {
-                throw badRequest("「" + event.getTitle() + "」已經結束，不能選為販售場次");
-            }
-            chosen.add(event);
-        }
-        product.getEvents().clear();
-        product.getEvents().addAll(chosen);
-    }
-
-    /** 某場演出販售中的商品（不用登入）。 */
-    @Transactional(readOnly = true)
-    public List<ProductOut> eventProducts(Integer eventId) {
-        if (!events.existsById(eventId)) throw notFound("找不到這場演出");
-        return products.findActiveByEventId(eventId).stream().map(ProductOut::from).toList();
-    }
-
-    /** 之後有販售周邊的演出場次。 */
-    @Transactional(readOnly = true)
-    public List<tw.gigradar.dto.EventOut> merchEvents() {
-        return products.findUpcomingEventsWithActiveProducts(LocalDate.now()).stream()
-                .map(tw.gigradar.dto.EventOut::from).toList();
     }
 
     private static void apply(Product product, ProductRequest req) {
@@ -225,10 +193,29 @@ public class MerchService {
     // ---------- 4.2 預購 ----------
 
     public OrderOut createOrder(AppUserDetails me, OrderCreate req) {
-        if (req.fulfillment() == Fulfillment.shipping) throw badRequest("目前只提供演出當天現場取貨");
-        if (req.eventId() == null) throw badRequest("請先選擇演出場次");
-        Event event = events.findById(req.eventId()).orElseThrow(() -> notFound("找不到這場演出"));
-        if (event.getEventDate().isBefore(LocalDate.now())) throw badRequest("這場演出已經結束，不能再預購");
+        Fulfillment fulfillment = req.fulfillment() == null ? Fulfillment.pickup : req.fulfillment();
+        Event event = null;
+        BigDecimal shippingFee = BigDecimal.ZERO;
+        if (fulfillment == Fulfillment.shipping) {
+            if (req.deliveryMethod() == null) throw badRequest("請選擇宅配或超商取貨");
+            requireText(req.recipientName(), "請輸入收件人姓名");
+            if (req.recipientPhone() == null
+                    || !req.recipientPhone().matches("(?=.*\\d)[0-9+() -]{6,30}")) {
+                throw badRequest("請輸入有效的收件電話");
+            }
+            if (req.deliveryMethod() == DeliveryMethod.home_delivery) {
+                requireText(req.shippingAddress(), "請輸入宅配地址");
+                shippingFee = HOME_DELIVERY_FEE;
+            } else {
+                if (req.storeProvider() == null) throw badRequest("請選擇超商");
+                requireText(req.storeName(), "請輸入超商名稱與門市");
+                shippingFee = CONVENIENCE_STORE_FEE;
+            }
+        } else {
+            if (req.eventId() == null) throw badRequest("請選擇演出現場取貨場次");
+            event = events.findById(req.eventId()).orElseThrow(() -> notFound("找不到取貨場次"));
+            if (event.getEventDate().isBefore(LocalDate.now())) throw badRequest("這場演出已經結束，不能選為取貨場次");
+        }
 
         Map<OrderLineKey, Integer> quantities = new LinkedHashMap<>();
         for (OrderItemRequest item : req.items()) {
@@ -242,9 +229,6 @@ public class MerchService {
             Product product = products.findById(entry.getKey().productId()).orElseThrow(() -> notFound("找不到商品"));
             int qty = entry.getValue();
             if (!product.isActive()) throw conflict("「" + product.getName() + "」已經下架了");
-            if (!product.getEvents().contains(event)) {
-                throw badRequest("「" + product.getName() + "」沒有在這個場次販售");
-            }
             if (seller != null && !seller.getId().equals(product.getPerformer().getId())) {
                 throw badRequest("一張訂單只能買同一組表演者的商品");
             }
@@ -267,11 +251,26 @@ public class MerchService {
             lines.add(new OrderLine(product, option, qty, price));
             total = total.add(price.multiply(BigDecimal.valueOf(qty)));
         }
-        if (!event.getPerformers().contains(seller)) throw badRequest("取貨場次必須是這組表演者的演出");
+        if (fulfillment == Fulfillment.pickup && !event.getPerformers().contains(seller)) {
+            throw badRequest("取貨場次必須是這組表演者的演出");
+        }
 
+        total = total.add(shippingFee);
         Order order = new Order(users.getReferenceById(me.getId()), seller, event, total);
-        order.setFulfillment(Fulfillment.pickup);
-        order.setShippingFee(BigDecimal.ZERO);
+        order.setFulfillment(fulfillment);
+        order.setShippingFee(shippingFee);
+        if (fulfillment == Fulfillment.shipping) {
+            order.setDeliveryMethod(req.deliveryMethod());
+            order.setShippingStatus(ShippingStatus.preparing);
+            order.setRecipientName(req.recipientName().strip());
+            order.setRecipientPhone(req.recipientPhone().strip());
+            if (req.deliveryMethod() == DeliveryMethod.home_delivery) {
+                order.setShippingAddress(req.shippingAddress().strip());
+            } else {
+                order.setStoreProvider(req.storeProvider());
+                order.setStoreName(req.storeName().strip());
+            }
+        }
         for (OrderLine line : lines) {
             order.getItems().add(new OrderItem(order, line.product(), line.quantity(), line.price(),
                     line.option() == null ? null : line.option().getName(),
@@ -284,6 +283,10 @@ public class MerchService {
         var payment = billing.chargeOrder(order);
         notifications.notifyOrderCreated(order);
         return OrderOut.from(order, payment);
+    }
+
+    private static void requireText(String value, String message) {
+        if (value == null || value.isBlank()) throw badRequest(message);
     }
 
     private record OrderLineKey(Integer productId, Integer optionId) {}

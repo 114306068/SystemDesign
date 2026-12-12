@@ -38,9 +38,7 @@ public final class MerchDtos {
             @Size(max = 8) List<@NotBlank @Size(max = 500) @jakarta.validation.constraints.Pattern(
                     regexp = "^(https?://\\S+|/api/products/images/[0-9a-f-]+\\.(jpg|jpeg|png|gif))$",
                     message = "商品照片必須是網址或已上傳的照片") String> imageUrls,
-            @Size(max = 30) List<@Valid ProductOptionRequest> options,
-            /** 販售場次（自己之後的演出）；新增商品必填，修改時沒傳就沿用原本的場次 */
-            @Size(max = 50, message = "販售場次最多選 50 場") List<@NotNull Integer> eventIds) {}
+            @Size(max = 30) List<@Valid ProductOptionRequest> options) {}
 
     public record ProductOptionRequest(
             Integer id,
@@ -53,7 +51,7 @@ public final class MerchDtos {
             @NotNull @Min(value = 1, message = "數量至少 1") @Max(value = 20, message = "每樣商品最多買 20 件") Integer quantity,
             Integer optionId) {}
 
-    /** 4.2 預購：先選演出場次，再買該場販售的商品，演出當天現場取貨。 */
+    /** 4.2 預購：選商品及現場取貨或模擬寄送。 */
     public record OrderCreate(
             Integer eventId,
             Fulfillment fulfillment,

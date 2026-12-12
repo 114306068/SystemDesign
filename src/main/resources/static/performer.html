@@ -92,13 +92,6 @@
               <input id="product-stock" type="number" min="0" step="1" required>
             </label>
           </div>
-          <section class="product-editor-card">
-            <div class="product-editor-heading">
-              <h3>販售場次</h3>
-            </div>
-            <div id="product-events-list" class="product-event-checks"></div>
-            <small class="muted">觀眾會先選演出場次，再看到那場販售的商品，並在演出當天現場取貨。想在多場販售就多勾幾場。</small>
-          </section>
           <div class="product-editor-sections">
             <section class="product-editor-card">
             <div class="product-editor-heading">
@@ -171,35 +164,7 @@
     const merchViewEl = document.getElementById("tab-merch-view");
     const categoryEl = document.getElementById("ev-category");
     const genreEl = document.getElementById("ev-genre");
-    const $ = id => document.getElementById(id);
     let myPerformerId = null;
-    let myUpcomingEvents = [];
-    let editingPastEventIds = [];
-
-    function eventLabel(event) {
-      const date = event.event_date || "";
-      const time = event.start_time ? String(event.start_time).slice(0, 5) : "";
-      return `${date} ${time}｜${event.venue?.name || "未指定場館"}｜${event.title}`;
-    }
-
-    /** 上架表單的販售場次勾選（只列自己之後的演出）。 */
-    function renderProductEventChoices(selectedIds = []) {
-      const box = document.getElementById("product-events-list");
-      const selected = new Set(selectedIds.map(Number));
-      if (!myUpcomingEvents.length) {
-        box.innerHTML = '<p class="msg error">你目前沒有之後的演出。請先到「演出資訊發布」發布演出，才能上架周邊。</p>';
-        return;
-      }
-      box.innerHTML = myUpcomingEvents.map(event => `
-        <label class="product-event-check">
-          <input type="checkbox" value="${event.id}" ${selected.has(event.id) ? "checked" : ""}>
-          <span>${escapeHtml(eventLabel(event))}</span>
-        </label>`).join("");
-    }
-
-    function selectedProductEventIds() {
-      return [...document.querySelectorAll("#product-events-list input:checked")].map(input => Number(input.value));
-    }
     const currentTab =
       new URLSearchParams(location.search).get("tab") ||
       (location.hash === "#merch" ? "merch" : "events");
@@ -311,8 +276,6 @@
         const performer = await api("/api/me/performer");
         myPerformerId = performer.id;
         events = await api(`/api/performers/${myPerformerId}/events`);
-        myUpcomingEvents = Array.isArray(events) ? events : [];
-        if (!document.getElementById("product-id").value) renderProductEventChoices();
       } else {
         events = await api("/api/events").catch(() => []);
       }
@@ -362,16 +325,6 @@
       }
     }
 
-    function productEventsText(product) {
-      const ids = product.event_ids || [];
-      if (!ids.length) return '<span class="badge closed">尚未選販售場次，觀眾看不到</span>';
-      const upcoming = myUpcomingEvents.filter(event => ids.includes(event.id));
-      const ended = ids.length - upcoming.length;
-      const parts = upcoming.map(event => `${escapeHtml(event.event_date)} ${escapeHtml(event.title)}`);
-      if (ended > 0) parts.push(`已結束場次 ${ended} 場`);
-      return `販售場次：${parts.join("、")}`;
-    }
-
     async function loadMerchDashboard() {
       try {
         const [myProducts, sales] = await Promise.all([
@@ -402,7 +355,6 @@
           ? myProducts.map(product => `
             <li>
               <span><strong>${escapeHtml(product.name)}</strong><br>
-              <span class="muted">${productEventsText(product)}</span><br>
               <span class="muted">NT$${Number(product.price).toLocaleString("zh-TW")} 起｜庫存 ${product.stock}${
                 product.options?.length
                   ? `<br>規格：${product.options.map(option => `${escapeHtml(option.name)} NT$${Number(option.price).toLocaleString("zh-TW")}（庫存 ${option.stock}）`).join("、")}`
@@ -585,8 +537,6 @@
       document.getElementById("product-active").checked = true;
       document.getElementById("product-images-list").replaceChildren();
       document.getElementById("product-options-list").replaceChildren();
-      editingPastEventIds = [];
-      renderProductEventChoices();
       syncProductImageInput();
       syncBasePriceStock();
       document.getElementById("product-form-title").textContent = "上架新商品";
@@ -643,9 +593,6 @@
         document.getElementById("product-options-list").replaceChildren();
         (product.options || []).forEach(addProductOption);
         document.getElementById("product-active").checked = product.active;
-        const upcomingIds = new Set(myUpcomingEvents.map(item => item.id));
-        editingPastEventIds = (product.event_ids || []).filter(id => !upcomingIds.has(id));
-        renderProductEventChoices(product.event_ids || []);
         syncBasePriceStock();
         document.getElementById("product-form-title").textContent = "編輯我的商品";
         document.getElementById("product-save").textContent = "儲存變更";
@@ -675,17 +622,9 @@
           price: Number(row.querySelector('[aria-label="規格價格"]').value),
           stock: Number(row.querySelector('[aria-label="規格庫存"]').value)
         })),
-        active: document.getElementById("product-active").checked,
-        // 已結束的舊場次畫面上不列出，但修改時保留，避免舊訂單的取貨場次對不上
-        event_ids: [...selectedProductEventIds(), ...editingPastEventIds]
+        active: document.getElementById("product-active").checked
       };
       body.image_url = body.image_urls[0] || null;
-      if (!selectedProductEventIds().length) {
-        const msg = document.getElementById("product-msg");
-        msg.className = "msg error";
-        msg.textContent = "請至少勾選一個販售場次。";
-        return;
-      }
       try {
         await api(productId ? `/api/products/${productId}` : `/api/performers/${myPerformerId}/products`, {
           method: productId ? "PUT" : "POST",
@@ -841,6 +780,89 @@
 
     document.getElementById("pickup-event-select").addEventListener("change", (e) => {
       loadPickupList(e.target.value);
+    });
+
+    $("performer-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const name = $("pf-name").value.trim();
+      const genre = $("pf-genre").value || null;
+      try {
+        await api("/api/me/performer", { method: "POST", body: JSON.stringify({ name, genre }) });
+      } catch (err) {
+        // 名稱已經在平台上（例如爬蟲從演出資料建立的），詢問是否認領
+        const performers = await api("/api/performers").catch(() => []);
+        const same = Array.isArray(performers) ? performers.find((p) => p.name === name) : null;
+        if (!same || !confirm(`平台上已經有「${name}」（可能是從演出資料自動建立的）。\n這就是你的團 / 你本人嗎？按「確定」認領這個表演者。`)) {
+          showMsg("pf-msg", err.message);
+          return;
+        }
+        try {
+          await api("/api/me/performer", { method: "POST", body: JSON.stringify({ performer_id: same.id }) });
+        } catch (claimErr) {
+          showMsg("pf-msg", claimErr.message);
+          return;
+        }
+      }
+      showMsg("pf-msg", "表演者資料已建立，可以開始上架商品了！", true);
+      await loadMerch();
+    });
+
+    $("pd-image").addEventListener("input", updateImagePreview);
+    $("pd-cancel").addEventListener("click", () => {
+      resetProductForm();
+      $("pd-msg").textContent = "";
+    });
+
+    $("product-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const imageUrl = $("pd-image").value.trim();
+      if (imageUrl && !isHttpUrl(imageUrl)) {
+        showMsg("pd-msg", "圖片網址要用 http:// 或 https:// 開頭");
+        return;
+      }
+      try {
+        if (editingProductId) {
+          await api(`/api/products/${editingProductId}`, { method: "PUT", body: JSON.stringify(productBody()) });
+          showMsg("pd-msg", "商品已更新！", true);
+        } else {
+          await api(`/api/performers/${myPerformer.id}/products`, { method: "POST", body: JSON.stringify(productBody()) });
+          showMsg("pd-msg", "商品已上架！觀眾現在可以在周邊預購頁看到。", true);
+        }
+        resetProductForm();
+        await loadMyProducts();
+      } catch (err) {
+        showMsg("pd-msg", err.message);
+      }
+    });
+
+    $("my-products").addEventListener("click", async (e) => {
+      const editId = e.target.dataset.edit;
+      const toggleId = e.target.dataset.toggle;
+      const product = myProducts.find((p) => String(p.id) === (editId || toggleId));
+      if (!product) return;
+      if (editId) {
+        startEdit(product);
+        return;
+      }
+      const nextActive = !product.active;
+      if (!nextActive && !confirm(`確定要下架「${product.name}」嗎？\n下架後觀眾看不到也不能再預購，已成立的訂單不受影響。`)) return;
+      try {
+        await api(`/api/products/${product.id}`, {
+          method: "PUT",
+          body: JSON.stringify({
+            name: product.name,
+            price: Number(product.price),
+            stock: product.stock,
+            description: product.description,
+            image_url: product.image_url,
+            active: nextActive
+          })
+        });
+        if (editingProductId === product.id) resetProductForm();
+        await loadMyProducts();
+      } catch (err) {
+        alert(err.message);
+      }
     });
 
     renderGenreOptions(categoryEl.value);

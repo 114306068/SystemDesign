@@ -41,7 +41,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/slots/*/requests", "/api/events/*/pickup-list").authenticated()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/events/**", "/api/slots/**", "/api/venues", "/api/districts",
-                                "/api/products/images/**", "/api/merch/events",
+                                "/api/products/images/**",
                                 "/api/genres", "/api/performers/**").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/**").authenticated()
