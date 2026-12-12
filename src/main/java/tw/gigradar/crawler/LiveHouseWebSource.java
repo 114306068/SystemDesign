@@ -739,20 +739,39 @@ public class LiveHouseWebSource implements Source {
                 || title.equals("女巫店");
     }
 
+    /** 標題裡這些字之後通常是節目名稱，不是表演者名字。 */
+    private static final Pattern PERFORMER_NAME_STOP = Pattern.compile(
+            "\\d+\\s*週年|首張|新專輯|專輯|發片|巡迴|演唱會|音樂會|專場|簽唱|見面會|大師班"
+                    + "|\\b(?:World\\s+|Live\\s+)?Tour\\b|演出$",
+            Pattern.CASE_INSENSITIVE);
+
+    /**
+     * 從演出標題猜表演者。例如「2027 謝和弦《夠愛》20週年巡迴演唱會 R-chord Love Enough Live Tour」只取「謝和弦」：
+     * 括號（《》【】「」()（）{}）當作斷點只看第一段、拿掉開頭年份、「主辦單位：…」，
+     * 再從「巡迴、演唱會、專場、首張…」這類字前面截斷。
+     */
     @SuppressWarnings("null")
     static List<String> extractPerformers(String title) {
-        String main = title.replaceAll("《[^》]*》", "")
-                           .replaceAll("【[^】]*】", "")
-                           .replaceAll("\\([^)]*\\)", "")
-                           .trim();
+        String t = title.replaceAll("(?:主辦|協辦|承辦|贊助)單位\\s*[:：].*$", "").trim();
+        String main = Arrays.stream(t.split("《[^》]*》|【[^】]*】|「[^」]*」|\\([^)]*\\)|（[^）]*）|\\{[^}]*\\}"))
+                .map(String::trim)
+                .filter(s -> !s.isBlank())
+                .findFirst()
+                .orElse("");
+        String withoutYear = main.replaceFirst("^(?:19|20)\\d{2}\\s*年?\\s*", "");
+        if (!withoutYear.isBlank()) main = withoutYear;
+        Matcher stop = PERFORMER_NAME_STOP.matcher(main);
+        if (stop.find() && stop.start() >= 2) main = main.substring(0, stop.start());
+        main = main.replaceAll("^[\\s\\-–—:：|｜,，]+|[\\s\\-–—:：|｜,，]+$", "");
         if (main.isBlank()) main = title;
 
-        String[] parts = main.split("\\s*(?:×|x|X|/|w/|W/|feat\\.|FEAT\\.|&|\\+)\\s*");
+        String[] parts = main.split("\\s*(?:×|x|X|/|w/|W/|feat\\.|FEAT\\.|&|\\+|、)\\s*");
         List<String> names = Arrays.stream(parts)
                 .map(String::trim)
                 .filter(s -> s.length() >= 2 && s.length() <= 40)
                 .distinct()
                 .toList();
-        return names.isEmpty() ? List.of(title.length() > 40 ? title.substring(0, 40) : title) : names;
+        if (!names.isEmpty()) return names;
+        return List.of(main.length() > 40 ? main.substring(0, 40).trim() : main);
     }
 }

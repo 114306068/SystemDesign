@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static tw.gigradar.crawler.CrawlerPipeline.parseDate;
 import static tw.gigradar.crawler.CrawlerPipeline.parseTime;
+import static tw.gigradar.crawler.LiveHouseWebSource.extractPerformers;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -44,5 +45,18 @@ class ParseTest {
         assertThat(stored).startsWith("pbkdf2_sha256$200000$");
         assertThat(PasswordHasher.verify("demo1234", stored)).isTrue();
         assertThat(PasswordHasher.verify("wrong", stored)).isFalse();
+    }
+
+    @Test
+    void extractPerformersKeepsOnlyTheArtistName() {
+        assertThat(extractPerformers("2027 謝和弦《夠愛》20週年巡迴演唱會 R-chord Love Enough Live Tour 2027 主辦單位： 馬槽音樂整合行銷股份有限公司 演出"))
+                .containsExactly("謝和弦");
+        assertThat(extractPerformers("廖欸登 Adam Liao 首張專輯發片專場 12 月登 THE WALL")).containsExactly("廖欸登 Adam Liao");
+        assertThat(extractPerformers("古川麦 × 王雁盟《聆聽貝殼裡的宇宙》（Special Guest 橋本翼）")).containsExactly("古川麦", "王雁盟");
+        assertThat(extractPerformers("《世界探戈日---探戈熠章》Momoko Aida x TANVOLUTION")).containsExactly("Momoko Aida", "TANVOLUTION");
+        assertThat(extractPerformers("甲樂團《冬季專場》")).containsExactly("甲樂團");
+        assertThat(extractPerformers("Roy Patterson Quartet + Late Night Jam")).containsExactly("Roy Patterson Quartet", "Late Night Jam");
+        assertThat(extractPerformers("{Masterclass} – Uri Caine 大師班")).containsExactly("Uri Caine");
+        assertThat(extractPerformers("1976")).containsExactly("1976"); // 樂團名就是年份時不能被清空
     }
 }

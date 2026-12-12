@@ -216,6 +216,7 @@ public class CrawlerPipeline {
 
             Event existing = dedup.findDuplicateEvent(venue.getId(), ce.eventDate(), ce.startTime()).orElse(null);
             if (existing != null) {
+                boolean crawledBefore = existing.getCrawlSource() != null;
                 if (existing.getStartTime() == null) existing.setStartTime(ce.startTime());
                 if (raw.ticketUrl() != null && !raw.ticketUrl().isBlank()) existing.setTicketUrl(raw.ticketUrl());
                 if (existing.getCategory() == null) existing.setCategory(cls.category());
@@ -229,6 +230,11 @@ public class CrawlerPipeline {
                 if ((existing.getTitle() == null || existing.getTitle().isBlank()) && raw.title() != null && !raw.title().isBlank()) {
                     existing.setTitle(raw.title());
                 }
+                // 舊版爬蟲把整串標題當成表演者（例如「2027 謝和弦《夠愛》…」），
+                // 這次猜得比較準時，把包含新名字的舊長名稱換掉（只動爬蟲建立的演出，不碰主辦方自己發布的）
+                if (crawledBefore) existing.getPerformers().removeIf(old -> performers.stream().anyMatch(p ->
+                        !old.equals(p) && old.getName().length() > p.getName().length()
+                                && old.getName().contains(p.getName())));
                 for (Performer p : performers) {
                     if (!existing.getPerformers().contains(p)) existing.getPerformers().add(p);
                 }

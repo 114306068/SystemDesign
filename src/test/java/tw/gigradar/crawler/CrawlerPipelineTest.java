@@ -12,9 +12,11 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 import tw.gigradar.crawler.CrawlerPipeline.RunResult;
+import tw.gigradar.model.CrawlSource;
 import tw.gigradar.model.Event;
 import tw.gigradar.model.Notification;
 import tw.gigradar.model.Performer;
+import tw.gigradar.repository.CrawlSourceRepository;
 import tw.gigradar.repository.EventRepository;
 import tw.gigradar.repository.NotificationRepository;
 import tw.gigradar.support.TestDemoData;
@@ -31,6 +33,7 @@ class CrawlerPipelineTest {
     @Autowired CrawlerPipeline pipeline;
     @Autowired EventRepository events;
     @Autowired NotificationRepository notifications;
+    @Autowired CrawlSourceRepository crawlSources;
     @Autowired TestDemoData demoData;
 
     @BeforeEach
@@ -78,5 +81,23 @@ class CrawlerPipelineTest {
         pipeline.upsertEvents(null, List.of(normalize(raw("公館地下室", "全新樂團", null))));
         assertThat(events.findByEventDate(DAY).get(0).getPerformers())
                 .extracting(Performer::getName).containsExactly("全新樂團");
+    }
+
+    @Test
+    void recrawlReplacesOldTitleLikePerformerName() {
+        CrawlSource source = crawlSources.save(new CrawlSource("測試爬蟲來源", "test", 0));
+        String title = "2027 謝和弦《夠愛》20週年巡迴演唱會 R-chord Love Enough Live Tour 2027 主辦單位： 馬槽音樂整合行銷股份有限公司 演出";
+        // 舊版爬蟲把整串標題（截 40 字）當成表演者
+        RawEvent before = new RawEvent(title, "北岸 LIVE HOUSE", "2027/01/15", "20:00",
+                List.of(title.substring(0, 40)), "rock", null, null);
+        pipeline.upsertEvents(source, List.of(normalize(before)));
+
+        RawEvent after = new RawEvent(title, "北岸 LIVE HOUSE", "2027/01/15", "20:00",
+                LiveHouseWebSource.extractPerformers(title), "rock", null, null);
+        RunResult result = pipeline.upsertEvents(source, List.of(normalize(after)));
+
+        assertThat(result.merged).isEqualTo(1);
+        assertThat(events.findByEventDate(DAY).get(0).getPerformers())
+                .extracting(Performer::getName).containsExactly("謝和弦");
     }
 }
