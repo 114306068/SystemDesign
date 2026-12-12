@@ -82,6 +82,12 @@ public class Event {
             inverseJoinColumns = @JoinColumn(name = "performer_id"))
     private List<Performer> performers = new ArrayList<>();
 
+    /** 管理者手動修正過：之後爬蟲合併時不再覆蓋。用 Boolean 讓舊資料表加欄位時可以是 null。 */
+    private Boolean adminEdited;
+
+    /** 管理者隱藏（爬錯、重複、不是演出）：前台不顯示，爬蟲也不會再新增回來。 */
+    private Boolean hidden;
+
     protected Event() {}
 
     public Event(String title, Venue venue, LocalDate eventDate, LocalTime startTime, EventSource sourceType) {
@@ -118,4 +124,8 @@ public class Event {
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }
     public List<Performer> getPerformers() { return performers; }
+    public boolean isAdminEdited() { return Boolean.TRUE.equals(adminEdited); }
+    public void setAdminEdited(boolean adminEdited) { this.adminEdited = adminEdited; }
+    public boolean isHidden() { return Boolean.TRUE.equals(hidden); }
+    public void setHidden(boolean hidden) { this.hidden = hidden; }
 }

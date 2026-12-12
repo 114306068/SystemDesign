@@ -538,7 +538,9 @@
     // 自己註冊的帳號：可以切換到已擁有的身分，或加開還沒有的身分（同一組 Email / 密碼）
     const SELF_ROLES = ["audience", "performer", "venue"];
     const ownedRoles = (Array.isArray(me?.roles) ? me.roles : [me?.role]).map(normalizeRole).filter(Boolean);
-    const ownRoleButtonsHtml = isDemoAccount ? "" : SELF_ROLES.map((r) => {
+    // 管理者身分不能自己加開（由 ADMIN_EMAILS 指定），有的話才顯示切換按鈕
+    const roleButtons = ownedRoles.includes("admin") ? [...SELF_ROLES, "admin"] : SELF_ROLES;
+    const ownRoleButtonsHtml = isDemoAccount ? "" : roleButtons.map((r) => {
       const owned = ownedRoles.includes(r);
       const isCurrent = role === r;
       const label = owned ? ROLE_LABELS[r] : "＋" + ROLE_LABELS[r].replace(/^\S+\s/, "");

@@ -46,6 +46,8 @@ final class EventSpecs {
             Join<Event, Venue> venue = root.join("venue");
             List<Predicate> where = new ArrayList<>();
             where.add(cb.greaterThanOrEqualTo(root.get("eventDate"), from));
+            // 管理者隱藏的演出不出現在前台
+            where.add(cb.or(cb.isNull(root.get("hidden")), cb.isFalse(root.get("hidden"))));
             if (to != null) where.add(cb.lessThanOrEqualTo(root.get("eventDate"), to));
             if (sourceType != null) where.add(cb.equal(root.get("sourceType"), sourceType));
             if (has(district)) where.add(cb.equal(venue.get("district"), district));

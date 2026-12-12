@@ -30,7 +30,15 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
+import tw.gigradar.crawler.CrawlerPipeline;
+import tw.gigradar.crawler.RawEvent;
+import tw.gigradar.model.CrawlSource;
+import tw.gigradar.model.enums.UserRole;
+import tw.gigradar.repository.CrawlSourceRepository;
+import tw.gigradar.repository.CrawlSuppressionRepository;
 import tw.gigradar.repository.NotificationRepository;
+import tw.gigradar.repository.UserRepository;
+import tw.gigradar.task.AdminBootstrap;
 import tw.gigradar.support.TestDemoData;
 import tw.gigradar.task.DemoData;
 
@@ -48,6 +56,10 @@ class ModulesTest {
     @Autowired ObjectMapper json;
     @Autowired TestDemoData demoData;
     @Autowired NotificationRepository notifications;
+    @Autowired CrawlerPipeline pipeline;
+    @Autowired CrawlSourceRepository crawlSources;
+    @Autowired CrawlSuppressionRepository suppressions;
+    @Autowired UserRepository users;
 
     MockHttpSession audience, band, venue, venue2, admin;
 
@@ -582,5 +594,92 @@ class ModulesTest {
         assertThat(report.get("total_commission").asInt()).isEqualTo(105);
         call(admin, get("/api/admin/reports/monthly?month=12-2026"), null, status().isBadRequest());
         call(venue, get("/api/admin/reports/monthly"), null, status().isForbidden());
+    }
+
+    // ---------- 管理者後台：修正爬蟲資料 ----------
+
+    /** 用爬蟲流程建立一場 2027-01-15 在北岸的演出，回傳 id。 */
+    private int crawlOneEvent(CrawlSource source, String title, String time, List<String> performers) throws Exception {
+        pipeline.upsertEvents(source, List.of(CrawlerPipeline.normalize(new RawEvent(title, "北岸 LIVE HOUSE",
+                "2027/01/15", time, performers, "rock", null, null))));
+        JsonNode found = call(admin, get("/api/admin/events").param("date_from", "2027-01-15")
+                .param("q", title.substring(0, 6)), null, status().isOk());
+        assertThat(found.at("/items/0/event/id").asInt()).as(found.toString()).isPositive();
+        return found.at("/items/0/event/id").asInt();
+    }
+
+    private JsonNode publicEventsOn(String date) throws Exception {
+        return fetch(null, "/api/events?date_from=" + date + "&date_to=" + date);
+    }
+
+    @Test
+    void adminFixesCrawledEventAndCrawlerKeepsTheFix() throws Exception {
+        CrawlSource source = crawlSources.save(new CrawlSource("後台測試爬蟲", "test", 0));
+        String badTitle = "2027 謝和弦《夠愛》巡迴 主辦單位：某公司";
+        int id = crawlOneEvent(source, badTitle, "20:00", List.of(badTitle));
+        int northShore = idOf(fetch(null, "/api/venues"), "/name", "北岸 Live House");
+
+        // 只有管理者能用
+        call(audience, get("/api/admin/events"), null, status().isForbidden());
+        call(venue, put("/api/admin/events/" + id), Map.of(), status().isForbidden());
+
+        Map<String, Object> fix = new java.util.HashMap<>(Map.of(
+                "title", "謝和弦《夠愛》20週年巡迴演唱會", "venue_id", northShore, "event_date", "2027-01-15",
+                "start_time", "19:30", "genre", "pop", "category", "music",
+                "performers", List.of("謝和弦"), "ticket_url", "https://ticket.example/1"));
+        fix.put("ticket_url", "ftp://bad");
+        call(admin, put("/api/admin/events/" + id), fix, status().isBadRequest());
+        fix.put("ticket_url", "https://ticket.example/1");
+        JsonNode saved = call(admin, put("/api/admin/events/" + id), fix, status().isOk());
+        assertThat(saved.get("admin_edited").asBoolean()).isTrue();
+        assertThat(saved.at("/event/start_time").asText()).startsWith("19:30");
+        assertThat(saved.at("/event/performers").findValuesAsText("name")).containsExactly("謝和弦");
+
+        // 爬蟲再抓到原本的錯誤資料（20:00）：不會新增一場，也不會改回來
+        pipeline.upsertEvents(source, List.of(CrawlerPipeline.normalize(new RawEvent(badTitle, "北岸 LIVE HOUSE",
+                "2027/01/15", "20:00", List.of(badTitle), "rock", null, null))));
+        JsonNode day = publicEventsOn("2027-01-15");
+        assertThat(day.findValuesAsText("title")).containsExactly("謝和弦《夠愛》20週年巡迴演唱會");
+        assertThat(suppressions.isSuppressed(northShore, LocalDate.of(2027, 1, 15), java.time.LocalTime.of(20, 0))).isTrue();
+
+        // 同場館同時段（19:30，剛修正的那場）已有其他演出 → 409
+        int other = crawlOneEvent(source, "另一場測試演出 Live", "21:00", List.of("測試樂團"));
+        Map<String, Object> clash = new java.util.HashMap<>(fix);
+        clash.put("title", "另一場測試演出 Live");
+        call(admin, put("/api/admin/events/" + other), clash, status().isConflict());
+    }
+
+    @Test
+    void adminHidesCrawledEventAndCrawlerDoesNotBringItBack() throws Exception {
+        CrawlSource source = crawlSources.save(new CrawlSource("後台測試爬蟲二", "test", 0));
+        String junk = "Tuesday Jazz Jam 每週例行";
+        int id = crawlOneEvent(source, junk, "20:00", List.of());
+        assertThat(publicEventsOn("2027-01-15").findValuesAsText("title")).contains(junk);
+
+        JsonNode hidden = send(admin, "/api/admin/events/" + id + "/hide", null, status().isOk());
+        assertThat(hidden.get("hidden").asBoolean()).isTrue();
+        assertThat(publicEventsOn("2027-01-15").findValuesAsText("title")).doesNotContain(junk);
+        call(null, get("/api/events/" + id), null, status().isNotFound());
+        // 後台仍看得到；可選擇不顯示已隱藏
+        assertThat(fetch(admin, "/api/admin/events?date_from=2027-01-15").findValuesAsText("title")).contains(junk);
+        assertThat(fetch(admin, "/api/admin/events?date_from=2027-01-15&show_hidden=false").findValuesAsText("title"))
+                .doesNotContain(junk);
+
+        // 爬蟲重抓不會加回來
+        pipeline.upsertEvents(source, List.of(CrawlerPipeline.normalize(new RawEvent(junk, "北岸 LIVE HOUSE",
+                "2027/01/15", "20:00", List.of(), "jazz", null, null))));
+        assertThat(publicEventsOn("2027-01-15").findValuesAsText("title")).doesNotContain(junk);
+
+        send(admin, "/api/admin/events/" + id + "/unhide", null, status().isOk());
+        assertThat(publicEventsOn("2027-01-15").findValuesAsText("title")).contains(junk);
+    }
+
+    @Test
+    void adminEmailsSettingGrantsAdminRoleToExistingAccount() throws Exception {
+        new AdminBootstrap(users, " Audience@Demo.tw , nobody@example.test ")
+                .run(new org.springframework.boot.DefaultApplicationArguments(new String[0]));
+        assertThat(users.findByEmail("audience@demo.tw").orElseThrow().hasRole(UserRole.admin)).isTrue();
+        // 自己不能加開管理者身分
+        send(band, "/api/me/roles", Map.of("role", "admin"), status().isBadRequest());
     }
 }

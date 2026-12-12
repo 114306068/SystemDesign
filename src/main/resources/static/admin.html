@@ -18,42 +18,95 @@
   </header>
 
   <main>
-    <div class="panels">
-      <div>
-        <section class="panel">
-          <h2>5.4 月營運報表</h2>
-          <form id="report-form">
-            <label>月份 <input type="month" name="month" required></label>
-            <button type="submit">查詢</button>
-          </form>
-          <div id="report" style="margin-top: .8rem"></div>
-        </section>
+    <h2 style="margin-bottom:.4rem">平台管理後台</h2>
+    <nav class="admin-tabs" role="tablist">
+      <button type="button" class="admin-tab" data-tab="claims" role="tab">場地方申請審核</button>
+      <button type="button" class="admin-tab" data-tab="events" role="tab">演出資料修正</button>
+      <button type="button" class="admin-tab" data-tab="billing" role="tab">營運報表與抽成</button>
+    </nav>
 
-        <section class="panel">
-          <h2>場館認領審核</h2>
-          <ul id="claims" class="list"></ul>
-        </section>
-      </div>
+    <!-- 場地方申請審核 -->
+    <section class="panel admin-pane" data-pane="claims">
+      <h2>場地方申請審核</h2>
+      <p class="muted">確認場地方的 Email 已驗證、場地技術規格表與證明文件正確後再核准。核准後才能發布可租借空檔。</p>
+      <ul id="claims" class="list"></ul>
+    </section>
 
-      <div>
-        <section class="panel">
-          <h2>抽成規則</h2>
-          <ul id="rules" class="list"></ul>
-          <form id="rule-form" class="stack" style="margin-top: .8rem">
-            <label>類型
-              <select name="rule_type">
-                <option value="match">媒合場租</option>
-                <option value="merch">周邊販售</option>
-              </select>
-            </label>
-            <label>抽成比例（%）<input type="number" name="percent" min="0" max="50" step="0.5" required></label>
-            <label>生效日 <input type="date" name="effective_from" required></label>
-            <button type="submit">新增規則</button>
-          </form>
-          <p id="rule-msg" class="msg"></p>
-          <p class="muted">調整時是新增一筆、從生效日起適用；已成交的交易保留當時的比例，不受影響。</p>
-        </section>
-      </div>
+    <!-- 演出資料修正 -->
+    <section class="panel admin-pane" data-pane="events" hidden>
+      <h2>演出資料修正</h2>
+      <p class="muted">修正爬蟲抓錯的演出名稱、時間、場館或演出陣容；爬錯、重複或不是演出的可以隱藏。
+        修正或隱藏過的演出，之後爬蟲重抓時不會覆蓋，也不會再加回來。</p>
+      <form id="event-search" class="admin-search">
+        <input name="q" placeholder="演出名稱或表演者">
+        <label>起始日期 <input type="date" name="date_from"></label>
+        <label class="inline"><input type="checkbox" name="show_hidden" checked> 包含已隱藏</label>
+        <button type="submit">搜尋</button>
+      </form>
+      <p id="event-count" class="muted"></p>
+      <ul id="admin-events" class="list"></ul>
+      <nav class="pager" id="event-pager" hidden>
+        <button type="button" class="secondary" id="event-prev">← 上一頁</button>
+        <span id="event-page-info"></span>
+        <button type="button" class="secondary" id="event-next">下一頁 →</button>
+      </nav>
+    </section>
+
+    <!-- 修正演出的表單（浮在畫面上） -->
+    <div class="admin-modal" id="edit-modal" hidden role="dialog" aria-modal="true" aria-labelledby="edit-title">
+      <form class="panel stack admin-modal-body" id="edit-form">
+        <h2 id="edit-title">修正演出資料</h2>
+        <p class="muted" id="edit-origin"></p>
+        <label>演出名稱 <input name="title" maxlength="255" required></label>
+        <div class="form-grid">
+          <label>場館 <select name="venue_id" required></select></label>
+          <label>演出日期 <input type="date" name="event_date" required></label>
+          <label>開演時間 <input type="time" name="start_time"></label>
+          <label>表演類型 <select name="category"></select></label>
+          <label>演出風格 <select name="genre"></select></label>
+        </div>
+        <label>演出陣容（一行一位表演者）
+          <textarea name="performers" rows="4" placeholder="例如：&#10;謝和弦&#10;王雁盟"></textarea>
+        </label>
+        <label>購票連結 <input name="ticket_url" type="url" maxlength="500" placeholder="https://"></label>
+        <label>資料來源連結 <input name="source_url" type="url" maxlength="500" placeholder="https://"></label>
+        <label>演出簡介 <textarea name="description" rows="5"></textarea></label>
+        <p id="edit-msg" class="msg"></p>
+        <div class="actions">
+          <button type="submit">儲存修正</button>
+          <button type="button" class="secondary" id="edit-cancel">取消</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- 營運報表與抽成 -->
+    <div class="panels admin-pane" data-pane="billing" hidden>
+      <section class="panel">
+        <h2>5.4 月營運報表</h2>
+        <form id="report-form">
+          <label>月份 <input type="month" name="month" required></label>
+          <button type="submit">查詢</button>
+        </form>
+        <div id="report" style="margin-top: .8rem"></div>
+      </section>
+
+      <section class="panel">
+        <h2>抽成規則</h2>
+        <ul id="rules" class="list"></ul>
+        <form id="rule-form" class="stack" style="margin-top: .8rem">
+          <label>類型
+            <select name="rule_type">
+              <option value="match">媒合場租</option>
+              <option value="merch">周邊販售</option>
+            </select>
+          </label>
+          <label>抽成比例（%）<input type="number" name="percent" min="0" max="50" step="0.5" required></label>
+          <label>生效日 <input type="date" name="effective_from" required></label>
+          <button type="submit">新增規則</button>
+        </form>
+        <p id="rule-msg" class="msg"></p>
+        <p class="muted">調整時是新增一筆、從生效日起適用；已成交的交易保留當時的比例，不受影響。</p>
+      </section>
     </div>
   </main>
 
@@ -66,13 +119,32 @@
     $('report-form').month.value = today.slice(0, 7);
     $('rule-form').effective_from.value = today;
 
+    const CATEGORY_LABELS = { music: '音樂演出', comedy: '喜劇脫口秀', theater: '劇場／戲劇', talk: '講座／對談', other: '其他展演' };
+    const GENRE_LABELS = {
+      indie: '獨立 Indie', rock: '搖滾／龐克 Rock', folk: '民謠／創作 Folk', pop: '流行／R&B Pop',
+      jazz: '爵士／藍調 Jazz', electronic: '電子／嘻哈 Electronic', standup: '單口喜劇 Stand-up',
+      manzai: '漫才 Manzai', improv: '即興劇 Improv', other: '綜合／其他'
+    };
+
     requireRole('admin').then(me => me && reloadAll());
 
     function reloadAll() {
+      showTab(new URLSearchParams(location.search).get('tab') || 'claims');
       loadReport();
       loadClaims();
       loadRules();
+      loadVenues();
+      searchEvents(0);
     }
+
+    // ---------- 分頁籤 ----------
+    function showTab(tab) {
+      if (!document.querySelector(`.admin-pane[data-pane="${tab}"]`)) tab = 'claims';
+      document.querySelectorAll('.admin-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+      document.querySelectorAll('.admin-pane').forEach(p => { p.hidden = p.dataset.pane !== tab; });
+      history.replaceState(null, '', `?tab=${tab}`);
+    }
+    document.querySelectorAll('.admin-tab').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
 
     // ---------- 5.4 月報表 ----------
     async function loadReport() {
@@ -89,28 +161,156 @@
     }
     $('report-form').addEventListener('submit', ev => { ev.preventDefault(); loadReport(); });
 
-    // ---------- 場館認領審核 ----------
+    // ---------- 場地方申請審核 ----------
     async function loadClaims() {
       const list = await api('/api/admin/venue-claims');
-      $('claims').innerHTML = list.length ? list.map(c => `
+      $('claims').innerHTML = list.length ? list.map(c => {
+        const missing = [];
+        if (!c.email_verified) missing.push('Email 未驗證');
+        if (!c.tech_spec_original_name) missing.push('未上傳技術規格表');
+        return `
         <li><span><strong>${esc(c.venue.name)}</strong>（${esc(c.venue.district)}）<br>
               <span class="muted">申請人：${esc(c.owner_name)}　${esc(c.owner_email)}
-              <br>Email：${c.email_verified ? '已驗證' : '未驗證'}
-              ${c.proof_original_name ? `　證明：<a href="/api/admin/venues/${c.venue.id}/proof" target="_blank">${esc(c.proof_original_name)}</a>` : '　尚未上傳證明'}
+              <br>Email：${c.email_verified ? '✅ 已驗證' : '<span class="warn">未驗證</span>'}
               <br>技術規格表：${c.tech_spec_original_name
                 ? `<a href="/api/admin/venues/${c.venue.id}/tech-spec" target="_blank">${esc(c.tech_spec_original_name)}</a>`
-                : '<span style="color:#b91c1c;">尚未上傳（上傳後才能核准）</span>'}</span></span>
+                : '<span class="warn">尚未上傳（上傳後才能核准）</span>'}
+              <br>場地證明：${c.proof_original_name
+                ? `<a href="/api/admin/venues/${c.venue.id}/proof" target="_blank">${esc(c.proof_original_name)}</a>`
+                : '尚未上傳'}</span></span>
           <span class="actions">
-            <button onclick="decide(${c.venue.id}, 'approve')">核准</button>
+            <button onclick="decide(${c.venue.id}, 'approve')" ${missing.length ? `disabled title="${missing.join('、')}"` : ''}>核准</button>
             <button class="secondary" onclick="decide(${c.venue.id}, 'reject')">駁回</button>
-          </span></li>`).join('')
-        : emptyLi('目前沒有待審核的認領');
+          </span></li>`;
+      }).join('')
+        : emptyLi('目前沒有待審核的場地方申請');
     }
 
     async function decide(venueId, action) {
+      if (action === 'reject' && !confirm('確定要駁回這筆申請嗎？場地方可以補件後重新送審。')) return;
       try { await api(`/api/admin/venues/${venueId}/${action}`, { method: 'POST' }); } catch (e) { alert(e.message); }
       loadClaims();
     }
+
+    // ---------- 演出資料修正 ----------
+    let venueOptions = [];
+    let eventPage = 0;
+    let eventItems = [];
+    let editingEvent = null;
+
+    async function loadVenues() {
+      venueOptions = await api('/api/venues').catch(() => []);
+    }
+
+    function fillOptions(select, entries, value, blankLabel) {
+      select.innerHTML = (blankLabel !== undefined ? `<option value="">${blankLabel}</option>` : '')
+        + entries.map(([v, label]) => `<option value="${esc(v)}">${esc(label)}</option>`).join('');
+      if (value !== undefined && value !== null && ![...select.options].some(o => o.value === String(value))) {
+        select.add(new Option(String(value), String(value)));   // 舊資料用了清單外的值也保留
+      }
+      select.value = value ?? '';
+    }
+
+    async function searchEvents(page) {
+      const f = $('event-search');
+      const params = new URLSearchParams({ page, show_hidden: f.show_hidden.checked });
+      if (f.q.value.trim()) params.set('q', f.q.value.trim());
+      if (f.date_from.value) params.set('date_from', f.date_from.value);
+      const data = await api('/api/admin/events?' + params);
+      eventPage = data.page;
+      eventItems = data.items;
+      $('event-count').textContent = `共 ${data.total} 場`;
+      $('admin-events').innerHTML = data.items.length ? data.items.map((it, i) => {
+        const ev = it.event;
+        const lineup = ev.performers.map(p => p.name).join('、');
+        return `
+        <li class="${it.hidden ? 'is-hidden' : ''}">
+          <span>
+            <strong>${esc(ev.title)}</strong><br>
+            <span class="muted">${esc(ev.event_date)} ${esc((ev.start_time || '').slice(0, 5))}｜${esc(ev.venue.name)}</span><br>
+            <span class="muted">演出陣容：${lineup ? esc(lineup) : '（無）'}</span><br>
+            ${it.crawl_source_name ? `<span class="badge">爬蟲</span>` : `<span class="badge">${esc(ev.source_type)}</span>`}
+            ${it.admin_edited ? '<span class="badge approved">已人工修正</span>' : ''}
+            ${it.hidden ? '<span class="badge failed">已隱藏</span>' : ''}
+          </span>
+          <span class="actions">
+            <button type="button" onclick="openEdit(${i})">修正</button>
+            <button type="button" class="secondary" onclick="toggleHidden(${i})">${it.hidden ? '取消隱藏' : '隱藏'}</button>
+          </span>
+        </li>`;
+      }).join('') : emptyLi('沒有符合的演出');
+      $('event-pager').hidden = data.total_pages <= 1;
+      $('event-page-info').textContent = `第 ${data.page + 1} / ${Math.max(data.total_pages, 1)} 頁`;
+      $('event-prev').disabled = data.page <= 0;
+      $('event-next').disabled = data.page + 1 >= data.total_pages;
+    }
+    $('event-search').addEventListener('submit', e => { e.preventDefault(); searchEvents(0); });
+    $('event-prev').addEventListener('click', () => searchEvents(eventPage - 1));
+    $('event-next').addEventListener('click', () => searchEvents(eventPage + 1));
+
+    async function toggleHidden(i) {
+      const it = eventItems[i];
+      if (!it.hidden && !confirm(`確定要隱藏「${it.event.title}」嗎？\n前台不會再顯示，爬蟲也不會再加回來；之後可以取消隱藏。`)) return;
+      try {
+        await api(`/api/admin/events/${it.event.id}/${it.hidden ? 'unhide' : 'hide'}`, { method: 'POST' });
+      } catch (e) { alert(e.message); }
+      searchEvents(eventPage);
+    }
+
+    function openEdit(i) {
+      editingEvent = eventItems[i];
+      const ev = editingEvent.event;
+      const f = $('edit-form');
+      f.title.value = ev.title || '';
+      fillOptions(f.venue_id, venueOptions.map(v => [v.id, `${v.name}（${v.district}）`]), ev.venue.id);
+      f.event_date.value = ev.event_date || '';
+      f.start_time.value = (ev.start_time || '').slice(0, 5);
+      fillOptions(f.category, Object.entries(CATEGORY_LABELS), ev.category, '（未設定）');
+      fillOptions(f.genre, Object.entries(GENRE_LABELS), ev.genre, '（未設定）');
+      f.performers.value = ev.performers.map(p => p.name).join('\n');
+      f.ticket_url.value = ev.ticket_url || '';
+      f.source_url.value = ev.source_url || '';
+      f.description.value = ev.description || '';
+      $('edit-origin').textContent = editingEvent.crawl_source_name
+        ? `來源：${editingEvent.crawl_source_name}（爬蟲）。改了場館、日期或時間後，爬蟲不會再用原本的錯誤資料新增一場。`
+        : '來源：主辦方發布或媒合建立';
+      $('edit-msg').textContent = '';
+      $('edit-modal').hidden = false;
+      f.title.focus();
+    }
+
+    function closeEdit() {
+      $('edit-modal').hidden = true;
+      editingEvent = null;
+    }
+    $('edit-cancel').addEventListener('click', closeEdit);
+    $('edit-modal').addEventListener('click', e => { if (e.target.id === 'edit-modal') closeEdit(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('edit-modal').hidden) closeEdit(); });
+
+    $('edit-form').addEventListener('submit', async e => {
+      e.preventDefault();
+      const f = e.target;
+      const performers = f.performers.value.split('\n').map(s => s.trim()).filter(Boolean);
+      try {
+        await api(`/api/admin/events/${editingEvent.event.id}`, { method: 'PUT', body: {
+          title: f.title.value.trim(),
+          venue_id: Number(f.venue_id.value),
+          event_date: f.event_date.value,
+          start_time: f.start_time.value || null,
+          category: f.category.value || null,
+          genre: f.genre.value || null,
+          description: f.description.value,
+          ticket_url: f.ticket_url.value.trim() || null,
+          source_url: f.source_url.value.trim() || null,
+          performers
+        } });
+        closeEdit();
+        searchEvents(eventPage);
+      } catch (err) {
+        $('edit-msg').className = 'msg error';
+        $('edit-msg').textContent = err.message;
+      }
+    });
 
     // ---------- 抽成規則 ----------
     async function loadRules() {

@@ -1500,3 +1500,18 @@ button.small {
     grid-column: 1 / -1;
   }
 }
+
+
+/* ---------- 管理者後台 ---------- */
+.admin-tabs { display: flex; gap: .4rem; flex-wrap: wrap; margin: .4rem 0 1rem; }
+.admin-tab { background: #fff; color: #111827; border: 1px solid #d1d5db; }
+.admin-tab.active { background: #111827; color: #fff; border-color: #111827; }
+.admin-search { display: flex; flex-wrap: wrap; gap: .6rem; align-items: end; margin-bottom: .6rem; }
+.admin-search input[name="q"] { flex: 1 1 220px; }
+.admin-search label.inline { display: flex; align-items: center; gap: .3rem; }
+#admin-events li.is-hidden { opacity: .6; }
+.admin-modal { position: fixed; inset: 0; background: rgba(15, 23, 42, .45); display: flex;
+  align-items: flex-start; justify-content: center; padding: 2rem 1rem; overflow-y: auto; z-index: 50; }
+.admin-modal[hidden] { display: none; }
+.admin-modal-body { width: min(720px, 100%); }
+.warn { color: #b91c1c; }

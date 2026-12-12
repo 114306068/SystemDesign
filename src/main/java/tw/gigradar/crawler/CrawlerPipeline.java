@@ -27,6 +27,7 @@ import tw.gigradar.model.Venue;
 import tw.gigradar.model.enums.CrawlRunStatus;
 import tw.gigradar.model.enums.EventSource;
 import tw.gigradar.repository.CrawlRunRepository;
+import tw.gigradar.repository.CrawlSuppressionRepository;
 import tw.gigradar.repository.EventRepository;
 import tw.gigradar.service.DedupService;
 import tw.gigradar.service.NotifyService;
@@ -43,15 +44,18 @@ public class CrawlerPipeline {
     private final EventRepository events;
     private final CrawlRunRepository runs;
     private final TransactionTemplate tx;
+    private final CrawlSuppressionRepository suppressions;
 
     public CrawlerPipeline(List<Source> sources, DedupService dedup, NotifyService notify,
-                           EventRepository events, CrawlRunRepository runs, PlatformTransactionManager txManager) {
+                           EventRepository events, CrawlRunRepository runs, PlatformTransactionManager txManager,
+                           CrawlSuppressionRepository suppressions) {
         this.sources = sources.stream().collect(Collectors.toMap(Source::moduleName, Function.identity()));
         this.dedup = dedup;
         this.notify = notify;
         this.events = events;
         this.runs = runs;
         this.tx = new TransactionTemplate(txManager);
+        this.suppressions = suppressions;
     }
 
     // ---------- 1.2 整理資料格式 ----------
@@ -220,7 +224,16 @@ public class CrawlerPipeline {
                     .map(name -> dedup.findOrCreatePerformer(name, cls.category(), cls.genre()))
                     .toList();
 
+            // 管理者修正或隱藏過的場次：不再新增也不再覆蓋
+            if (suppressions.isSuppressed(venue.getId(), ce.eventDate(), ce.startTime())) {
+                result.merged++;
+                continue;
+            }
             Event existing = dedup.findDuplicateEvent(venue.getId(), ce.eventDate(), ce.startTime()).orElse(null);
+            if (existing != null && existing.isAdminEdited()) {
+                result.merged++;
+                continue;
+            }
             if (existing != null) {
                 boolean crawledBefore = existing.getCrawlSource() != null;
                 if (existing.getStartTime() == null) existing.setStartTime(ce.startTime());

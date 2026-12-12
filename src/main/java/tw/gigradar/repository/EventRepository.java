@@ -13,6 +13,20 @@ import tw.gigradar.model.Event;
 public interface EventRepository extends JpaRepository<Event, Integer>, JpaSpecificationExecutor<Event> {
     List<Event> findByVenueIdAndEventDate(Integer venueId, LocalDate eventDate);
 
+    /** 管理者後台搜尋：演出名稱或表演者名稱（pattern 已轉小寫、含 %），可選擇是否包含已隱藏的演出。 */
+    @org.springframework.data.jpa.repository.Query(
+            value = "select distinct e from Event e left join e.performers p"
+                    + " where e.eventDate >= :from"
+                    + " and (lower(e.title) like :pattern or lower(p.name) like :pattern)"
+                    + " and (:showHidden = true or e.hidden is null or e.hidden = false)"
+                    + " order by e.eventDate, e.id",
+            countQuery = "select count(distinct e) from Event e left join e.performers p"
+                    + " where e.eventDate >= :from"
+                    + " and (lower(e.title) like :pattern or lower(p.name) like :pattern)"
+                    + " and (:showHidden = true or e.hidden is null or e.hidden = false)")
+    org.springframework.data.domain.Page<Event> adminSearch(LocalDate from, String pattern, boolean showHidden,
+                                                            org.springframework.data.domain.Pageable pageable);
+
     List<Event> findByEventDate(LocalDate eventDate);
 
     @Query("select distinct e.genre from Event e where e.genre is not null order by e.genre")

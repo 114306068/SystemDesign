@@ -97,6 +97,7 @@ public class EventController {
     @Transactional(readOnly = true)
     public EventOut get(@PathVariable int eventId) {
         return events.findById(eventId)
+                .filter(e -> !e.isHidden())
                 .map(EventOut::from)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "找不到這場演出"));
     }
