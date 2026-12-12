@@ -159,6 +159,7 @@
 
   <script src="nav.js"></script>
   <script>
+    const $ = id => document.getElementById(id);
     const statusEl = document.getElementById("status");
     const eventsViewEl = document.getElementById("tab-events-view");
     const merchViewEl = document.getElementById("tab-merch-view");
@@ -780,89 +781,6 @@
 
     document.getElementById("pickup-event-select").addEventListener("change", (e) => {
       loadPickupList(e.target.value);
-    });
-
-    $("performer-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const name = $("pf-name").value.trim();
-      const genre = $("pf-genre").value || null;
-      try {
-        await api("/api/me/performer", { method: "POST", body: JSON.stringify({ name, genre }) });
-      } catch (err) {
-        // 名稱已經在平台上（例如爬蟲從演出資料建立的），詢問是否認領
-        const performers = await api("/api/performers").catch(() => []);
-        const same = Array.isArray(performers) ? performers.find((p) => p.name === name) : null;
-        if (!same || !confirm(`平台上已經有「${name}」（可能是從演出資料自動建立的）。\n這就是你的團 / 你本人嗎？按「確定」認領這個表演者。`)) {
-          showMsg("pf-msg", err.message);
-          return;
-        }
-        try {
-          await api("/api/me/performer", { method: "POST", body: JSON.stringify({ performer_id: same.id }) });
-        } catch (claimErr) {
-          showMsg("pf-msg", claimErr.message);
-          return;
-        }
-      }
-      showMsg("pf-msg", "表演者資料已建立，可以開始上架商品了！", true);
-      await loadMerch();
-    });
-
-    $("pd-image").addEventListener("input", updateImagePreview);
-    $("pd-cancel").addEventListener("click", () => {
-      resetProductForm();
-      $("pd-msg").textContent = "";
-    });
-
-    $("product-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const imageUrl = $("pd-image").value.trim();
-      if (imageUrl && !isHttpUrl(imageUrl)) {
-        showMsg("pd-msg", "圖片網址要用 http:// 或 https:// 開頭");
-        return;
-      }
-      try {
-        if (editingProductId) {
-          await api(`/api/products/${editingProductId}`, { method: "PUT", body: JSON.stringify(productBody()) });
-          showMsg("pd-msg", "商品已更新！", true);
-        } else {
-          await api(`/api/performers/${myPerformer.id}/products`, { method: "POST", body: JSON.stringify(productBody()) });
-          showMsg("pd-msg", "商品已上架！觀眾現在可以在周邊預購頁看到。", true);
-        }
-        resetProductForm();
-        await loadMyProducts();
-      } catch (err) {
-        showMsg("pd-msg", err.message);
-      }
-    });
-
-    $("my-products").addEventListener("click", async (e) => {
-      const editId = e.target.dataset.edit;
-      const toggleId = e.target.dataset.toggle;
-      const product = myProducts.find((p) => String(p.id) === (editId || toggleId));
-      if (!product) return;
-      if (editId) {
-        startEdit(product);
-        return;
-      }
-      const nextActive = !product.active;
-      if (!nextActive && !confirm(`確定要下架「${product.name}」嗎？\n下架後觀眾看不到也不能再預購，已成立的訂單不受影響。`)) return;
-      try {
-        await api(`/api/products/${product.id}`, {
-          method: "PUT",
-          body: JSON.stringify({
-            name: product.name,
-            price: Number(product.price),
-            stock: product.stock,
-            description: product.description,
-            image_url: product.image_url,
-            active: nextActive
-          })
-        });
-        if (editingProductId === product.id) resetProductForm();
-        await loadMyProducts();
-      } catch (err) {
-        alert(err.message);
-      }
     });
 
     renderGenreOptions(categoryEl.value);
