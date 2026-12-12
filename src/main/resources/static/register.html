@@ -62,8 +62,8 @@
           <div id="venue-fields" class="venue-fields" hidden>
             <div class="verify-note">
               <strong>場地方身份需要額外審核</strong>
-              <span>請準備公司登記、商業登記或場地所有權／租約相關證明。</span>
-              <span class="field-help">證明上傳與審核後端串接中；目前先完成介面流程。</span>
+              <span>請上傳場地技術規格表（舞台尺寸、音響、燈光、器材清單等），並準備公司登記或場地所有權／租約相關證明。</span>
+              <span class="field-help">平台管理者審核通過後，才能發布可租借空檔。</span>
             </div>
             <div class="form-grid">
               <label>場館名稱
@@ -71,6 +71,10 @@
               </label>
               <label>行政區
                 <input id="venue-district" placeholder="例如：中山區">
+              </label>
+              <label>場地技術規格表（必填）
+                <input type="file" id="venue-tech-spec" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx">
+                <small class="field-help">舞台尺寸、音響燈光、器材清單等；PDF、圖片、Word 或 Excel，不超過 10 MB</small>
               </label>
               <label>場地證明文件
                 <input type="file" id="venue-proof" accept=".pdf,.jpg,.jpeg,.png">
@@ -165,6 +169,7 @@
     const venueName = document.getElementById("venue-name");
     const venueDistrict = document.getElementById("venue-district");
     const venueProof = document.getElementById("venue-proof");
+    const venueTechSpec = document.getElementById("venue-tech-spec");
     const submitButton = document.getElementById("reg-submit");
 
     document.querySelectorAll('input[name="role"]').forEach((radio) => {
@@ -175,6 +180,7 @@
         venueName.required = isVenue;
         venueDistrict.required = isVenue;
         venueProof.required = isVenue;
+        venueTechSpec.required = isVenue;
         submitButton.textContent = isVenue
           ? "建立場地方帳號"
           : "建立帳號";
@@ -204,6 +210,12 @@
         const displayName = document.getElementById("reg-name").value.trim();
         const regEmail = document.getElementById("reg-email").value.trim();
         const regPass = document.getElementById("reg-pass").value;
+
+        if (role === "venue" && !venueTechSpec.files[0]) {
+          msg.className = "msg error";
+          msg.textContent = "請上傳場地技術規格表。";
+          return;
+        }
 
         // AuthController.register 成功後已直接呼叫 signIn() 建立 Session 並回傳 MeOut
         const result = await postJsonWithCsrf("/api/auth/register", {
@@ -235,6 +247,24 @@
           if (!venueResult.res.ok) {
             msg.className = "msg error";
             msg.textContent = venueResult.data.detail || venueResult.data.message || "場館資料建立失敗";
+            return;
+          }
+
+          // 場地技術規格表（必填）
+          const specToken = await ensureCsrfCookie();
+          const specForm = new FormData();
+          specForm.append("file", venueTechSpec.files[0]);
+          const specResponse = await fetch(`/api/me/venues/${venueResult.data.id}/tech-spec`, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: specToken ? { "X-XSRF-TOKEN": specToken } : {},
+            body: specForm
+          });
+          if (!specResponse.ok) {
+            const specData = await specResponse.json().catch(() => ({}));
+            msg.className = "msg error";
+            msg.textContent = (specData.detail || specData.message || "場地技術規格表上傳失敗")
+              + "。帳號與場館已建立，請登入後到場地管理頁重新上傳。";
             return;
           }
 

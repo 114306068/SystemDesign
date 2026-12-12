@@ -140,41 +140,74 @@ public class ClaimService {
     }
 
     public VenueOut uploadVenueProof(AppUserDetails me, Integer venueId, MultipartFile file) {
+        Venue venue = ownVenueForUpload(me, venueId);
+        StoredFile stored = storeVenueFile(file, "venue-proofs", "場地證明文件", PROOF_EXTENSIONS);
+        venue.setProofOriginalName(stored.originalName());
+        venue.setProofStoragePath(stored.path());
+        venue.setProofSubmittedAt(LocalDateTime.now());
+        if (venue.getClaimStatus() == ClaimStatus.rejected) {
+            venue.setClaimStatus(ClaimStatus.pending);
+        }
+        return VenueOut.from(venue);
+    }
+
+    /** 上傳或更換場地技術規格表（舞台尺寸、音響燈光、器材清單等）。 */
+    public VenueOut uploadVenueTechSpec(AppUserDetails me, Integer venueId, MultipartFile file) {
+        Venue venue = ownVenueForUpload(me, venueId);
+        StoredFile stored = storeVenueFile(file, "venue-tech-specs", "場地技術規格表", TECH_SPEC_EXTENSIONS);
+        venue.setTechSpecOriginalName(stored.originalName());
+        venue.setTechSpecStoragePath(stored.path());
+        venue.setTechSpecSubmittedAt(LocalDateTime.now());
+        if (venue.getClaimStatus() == ClaimStatus.rejected) {
+            venue.setClaimStatus(ClaimStatus.pending);
+        }
+        return VenueOut.from(venue);
+    }
+
+    private static final List<String> PROOF_EXTENSIONS = List.of(".pdf", ".jpg", ".jpeg", ".png");
+    private static final List<String> TECH_SPEC_EXTENSIONS =
+            List.of(".pdf", ".jpg", ".jpeg", ".png", ".doc", ".docx", ".xls", ".xlsx");
+
+    private record StoredFile(String originalName, String path) {}
+
+    private Venue ownVenueForUpload(AppUserDetails me, Integer venueId) {
         guard.requireRole(me, UserRole.venue, "場地方");
+        Venue venue = venues.findById(venueId).orElseThrow(() -> notFound("找不到這個場館"));
+        if (!Guard.isOwner(me, venue)) {
+            throw forbidden("只能上傳自己場館的文件");
+        }
+        return venue;
+    }
+
+    private StoredFile storeVenueFile(MultipartFile file, String folder, String label, List<String> extensions) {
         if (file == null || file.isEmpty()) {
-            throw badRequest("請上傳場地證明文件");
+            throw badRequest("請上傳" + label);
         }
         if (file.getSize() > 10 * 1024 * 1024) {
-            throw badRequest("證明文件不能超過 10 MB");
+            throw badRequest(label + "不能超過 10 MB");
         }
         String originalName = file.getOriginalFilename();
         String lowerName = originalName == null ? "" : originalName.toLowerCase();
-        if (!lowerName.endsWith(".pdf") && !lowerName.endsWith(".jpg") &&
-                !lowerName.endsWith(".jpeg") && !lowerName.endsWith(".png")) {
-            throw badRequest("證明文件僅支援 PDF、JPG 或 PNG");
-        }
-
-        Venue venue = venues.findById(venueId).orElseThrow(() -> notFound("找不到這個場館"));
-        if (!Guard.isOwner(me, venue)) {
-            throw forbidden("只能上傳自己場館的證明文件");
-        }
-
+        String extension = extensions.stream().filter(lowerName::endsWith).findFirst()
+                .orElseThrow(() -> badRequest(label + "僅支援 " + String.join("、",
+                        extensions.stream().map(ext -> ext.substring(1).toUpperCase()).distinct().toList())));
         try {
-            Path uploadDir = Path.of("uploads", "venue-proofs");
+            Path uploadDir = Path.of("uploads", folder);
             Files.createDirectories(uploadDir);
-            String extension = lowerName.substring(lowerName.lastIndexOf('.'));
             Path target = uploadDir.resolve(UUID.randomUUID() + extension);
             Files.copy(file.getInputStream(), target, StandardCopyOption.REPLACE_EXISTING);
-            venue.setProofOriginalName(originalName);
-            venue.setProofStoragePath(target.toAbsolutePath().normalize().toString());
-            venue.setProofSubmittedAt(LocalDateTime.now());
-            if (venue.getClaimStatus() == ClaimStatus.rejected) {
-                venue.setClaimStatus(ClaimStatus.pending);
-            }
-            return VenueOut.from(venue);
+            return new StoredFile(originalName, target.toAbsolutePath().normalize().toString());
         } catch (IOException e) {
-            throw badRequest("證明文件儲存失敗：" + e.getMessage());
+            throw badRequest(label + "儲存失敗：" + e.getMessage());
         }
+    }
+
+    public Path venueTechSpecPath(Integer venueId) {
+        Venue venue = venues.findById(venueId).orElseThrow(() -> notFound("找不到這個場館"));
+        if (venue.getTechSpecStoragePath() == null) {
+            throw notFound("這個場館尚未上傳場地技術規格表");
+        }
+        return Path.of(venue.getTechSpecStoragePath());
     }
 
     public Path venueProofPath(Integer venueId) {
@@ -199,6 +232,9 @@ public class ClaimService {
         }
         if (approve && (venue.getOwner() == null || !venue.getOwner().isEmailVerified())) {
             throw conflict("申請人尚未完成 Email 驗證，暫不能核准");
+        }
+        if (approve && venue.getTechSpecStoragePath() == null) {
+            throw conflict("場地方尚未上傳場地技術規格表，暫不能核准");
         }
         venue.setClaimStatus(approve ? ClaimStatus.approved : ClaimStatus.rejected);
         return VenueClaimOut.from(venue);

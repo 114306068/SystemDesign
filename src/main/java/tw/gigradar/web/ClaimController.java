@@ -81,6 +81,14 @@ public class ClaimController {
         return claims.uploadVenueProof(me, venueId, file);
     }
 
+    @PostMapping(value = "/me/venues/{venueId}/tech-spec", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "上傳或更換場地技術規格表（PDF、圖片、Word、Excel）")
+    public VenueOut uploadVenueTechSpec(@AuthenticationPrincipal AppUserDetails me,
+                                        @PathVariable int venueId,
+                                        @RequestParam("file") MultipartFile file) {
+        return claims.uploadVenueTechSpec(me, venueId, file);
+    }
+
     @PostMapping("/venues/{venueId}/claim")
     @Operation(summary = "申請認領場館（爬蟲建立的場館，等管理者審核）")
     public VenueOut claimVenue(@AuthenticationPrincipal AppUserDetails me, @PathVariable int venueId) {
@@ -110,7 +118,16 @@ public class ClaimController {
     @GetMapping("/admin/venues/{venueId}/proof")
     @Operation(summary = "管理者下載場館審核證明")
     public ResponseEntity<Resource> venueProof(@PathVariable int venueId) {
-        java.nio.file.Path path = claims.venueProofPath(venueId);
+        return fileResponse(claims.venueProofPath(venueId));
+    }
+
+    @GetMapping("/admin/venues/{venueId}/tech-spec")
+    @Operation(summary = "管理者下載場地技術規格表")
+    public ResponseEntity<Resource> venueTechSpec(@PathVariable int venueId) {
+        return fileResponse(claims.venueTechSpecPath(venueId));
+    }
+
+    private static ResponseEntity<Resource> fileResponse(java.nio.file.Path path) {
         String name = path.getFileName().toString();
         String lower = name.toLowerCase();
         MediaType mediaType = lower.endsWith(".pdf") ? MediaType.APPLICATION_PDF : MediaType.APPLICATION_OCTET_STREAM;

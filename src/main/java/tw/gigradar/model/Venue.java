@@ -47,6 +47,15 @@ public class Venue {
 
     private LocalDateTime proofSubmittedAt;
 
+    /** 場地技術規格表（舞台尺寸、音響燈光、器材清單等），場地方註冊時必須上傳。 */
+    @Column(length = 255)
+    private String techSpecOriginalName;
+
+    @Column(length = 512)
+    private String techSpecStoragePath;
+
+    private LocalDateTime techSpecSubmittedAt;
+
     @CreationTimestamp
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -88,6 +97,12 @@ public class Venue {
     public void setProofStoragePath(String proofStoragePath) { this.proofStoragePath = proofStoragePath; }
     public LocalDateTime getProofSubmittedAt() { return proofSubmittedAt; }
     public void setProofSubmittedAt(LocalDateTime proofSubmittedAt) { this.proofSubmittedAt = proofSubmittedAt; }
+    public String getTechSpecOriginalName() { return techSpecOriginalName; }
+    public void setTechSpecOriginalName(String techSpecOriginalName) { this.techSpecOriginalName = techSpecOriginalName; }
+    public String getTechSpecStoragePath() { return techSpecStoragePath; }
+    public void setTechSpecStoragePath(String techSpecStoragePath) { this.techSpecStoragePath = techSpecStoragePath; }
+    public LocalDateTime getTechSpecSubmittedAt() { return techSpecSubmittedAt; }
+    public void setTechSpecSubmittedAt(LocalDateTime techSpecSubmittedAt) { this.techSpecSubmittedAt = techSpecSubmittedAt; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public List<VenueAlias> getAliases() { return aliases; }
 }

@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
@@ -112,12 +113,48 @@ class ModulesTest {
         send(venue2, "/api/admin/venues/" + gongguan + "/approve", null, status().isForbidden());
         JsonNode pending = fetch(admin, "/api/admin/venue-claims");
         assertThat(pending.findValuesAsText("owner_email")).contains("venue2@demo.tw");
+
+        // 還沒上傳場地技術規格表不能核准
+        send(admin, "/api/admin/venues/" + gongguan + "/approve", null, status().isConflict());
+        uploadTechSpec(venue2, gongguan);
+        assertThat(fetch(admin, "/api/admin/venue-claims").findValuesAsText("tech_spec_original_name"))
+                .contains("tech-spec.pdf");
+        mvc.perform(get("/api/admin/venues/" + gongguan + "/tech-spec").session(admin))
+                .andExpect(status().isOk());
         send(admin, "/api/admin/venues/" + gongguan + "/approve", null, status().isOk());
 
         // 通過後就能上架
         JsonNode created = send(venue2, "/api/slots", slot, status().isCreated());
         assertThat(created.get("status").asText()).isEqualTo("open");
         send(venue2, "/api/slots", slot, status().isConflict()); // 同時段不能重複上架
+    }
+
+    /** 場地方上傳場地技術規格表（測試檔存在已被 gitignore 的 uploads/）。 */
+    private void uploadTechSpec(MockHttpSession who, int venueId) throws Exception {
+        MockMultipartFile spec = new MockMultipartFile("file", "tech-spec.pdf", MediaType.APPLICATION_PDF_VALUE,
+                "%PDF-1.4 stage 6x4m, PA, lights".getBytes(StandardCharsets.UTF_8));
+        String body = mvc.perform(multipart("/api/me/venues/" + venueId + "/tech-spec").file(spec).session(who).with(csrf()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(json.readTree(body).get("tech_spec_name").asText()).isEqualTo("tech-spec.pdf");
+    }
+
+    @Test
+    void venueTechSpecUploadRules() throws Exception {
+        int gongguan = idOf(fetch(null, "/api/venues"), "/name", "公館地下室");
+        MockMultipartFile exe = new MockMultipartFile("file", "spec.exe", "application/octet-stream", new byte[] {1, 2});
+        mvc.perform(multipart("/api/me/venues/" + gongguan + "/tech-spec").file(exe).session(venue2).with(csrf()))
+                .andExpect(status().isBadRequest());
+        MockMultipartFile xlsx = new MockMultipartFile("file", "器材清單.xlsx", "application/octet-stream", new byte[] {1, 2});
+        // 別人的場館不能上傳；觀眾不能上傳
+        mvc.perform(multipart("/api/me/venues/" + gongguan + "/tech-spec").file(xlsx).session(venue).with(csrf()))
+                .andExpect(status().isForbidden());
+        mvc.perform(multipart("/api/me/venues/" + gongguan + "/tech-spec").file(xlsx).session(audience).with(csrf()))
+                .andExpect(status().isForbidden());
+        mvc.perform(multipart("/api/me/venues/" + gongguan + "/tech-spec").file(xlsx).session(venue2).with(csrf()))
+                .andExpect(status().isOk());
+        // 只有管理者能下載
+        mvc.perform(get("/api/admin/venues/" + gongguan + "/tech-spec").session(venue2)).andExpect(status().isForbidden());
     }
 
     @Test
@@ -214,6 +251,7 @@ class ModulesTest {
     void coPerformanceSlotSplitsRentAndJoinsOneEvent() throws Exception {
         // 公館地下室的共演空檔先核准給 venue2
         int gongguan = idOf(fetch(null, "/api/venues"), "/name", "公館地下室");
+        uploadTechSpec(venue2, gongguan);
         send(admin, "/api/admin/venues/" + gongguan + "/approve", null, status().isOk());
         JsonNode slot = fetch(venue2, "/api/me/slots").get(0).get("slot");
         assertThat(slot.get("max_performers").asInt()).isEqualTo(2);

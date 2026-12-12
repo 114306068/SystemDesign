@@ -44,6 +44,10 @@
           <label>容納人數
             <input type="number" id="v-cap" value="200" min="1" required>
           </label>
+          <label>場地技術規格表（必填）
+            <input type="file" id="v-tech-spec" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx" required>
+            <small class="muted">舞台尺寸、音響燈光、器材清單等；PDF、圖片、Word 或 Excel，不超過 10 MB</small>
+          </label>
           <button type="submit">儲存場地資訊並進入後台</button>
         </form>
         <p id="venue-create-msg" class="msg"></p>
@@ -169,6 +173,24 @@
       return data;
     }
 
+    // 上傳或更換場地技術規格表（multipart，不能用上面的 JSON api()）
+    async function uploadTechSpec(venueId, file) {
+      if (!getCsrfToken()) {
+        await fetch("/api/health?t=" + Date.now(), { credentials: "same-origin", cache: "no-store" }).catch(() => {});
+      }
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch(`/api/me/venues/${venueId}/tech-spec`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "X-XSRF-TOKEN": getCsrfToken() },
+        body: form
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || data.message || "場地技術規格表上傳失敗");
+      return data;
+    }
+
     async function init() {
       try {
         currentUser = await api("/api/me?t=" + Date.now());
@@ -210,7 +232,34 @@
           </div>
           <span class="badge approved">我的專屬場館</span>
         </div>
+        <div class="tech-spec-row" style="margin-top:0.75rem; display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap;">
+          <span><strong>場地技術規格表：</strong>${myVenue.tech_spec_name
+            ? `已上傳（${esc(myVenue.tech_spec_name)}）`
+            : `<span style="color:#b91c1c;">尚未上傳，請盡快補上</span>`}</span>
+          <label class="secondary" style="cursor:pointer; margin:0;">
+            ${myVenue.tech_spec_name ? "更換檔案" : "上傳技術規格表"}
+            <input type="file" id="tech-spec-input" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx" hidden>
+          </label>
+          <span id="tech-spec-msg" class="msg" style="margin:0;"></span>
+        </div>
       `;
+      document.getElementById("tech-spec-input").addEventListener("change", async (event) => {
+        const file = event.target.files[0];
+        if (!file) return;
+        const specMsg = document.getElementById("tech-spec-msg");
+        specMsg.className = "msg";
+        specMsg.textContent = "上傳中…";
+        try {
+          await uploadTechSpec(myVenue.id, file);
+          await loadAll();
+          const doneMsg = document.getElementById("tech-spec-msg");
+          doneMsg.className = "msg ok";
+          doneMsg.textContent = "已上傳！";
+        } catch (err) {
+          specMsg.className = "msg error";
+          specMsg.textContent = err.message;
+        }
+      });
 
       // 呼叫 MatchingController.mySlots (GET /api/me/slots)
       const mySlotsData = await api("/api/me/slots").catch(() => []);
@@ -298,7 +347,9 @@
       e.preventDefault();
       const msg = document.getElementById("venue-create-msg");
       try {
-        await api("/api/venues", {
+        const specFile = document.getElementById("v-tech-spec").files[0];
+        if (!specFile) throw new Error("請上傳場地技術規格表。");
+        const created = await api("/api/venues", {
           method: "POST",
           body: {
             name: document.getElementById("v-name").value.trim(),
@@ -307,6 +358,12 @@
             capacity: Number(document.getElementById("v-cap").value)
           }
         });
+        try {
+          await uploadTechSpec(created.id, specFile);
+        } catch (specErr) {
+          // 場館已建立，留在後台卡片重新上傳
+          alert(specErr.message + "。場地已建立，請在場地資訊卡重新上傳技術規格表。");
+        }
         msg.className = "msg ok";
         msg.textContent = "場地建立成功！";
         e.target.reset();
