@@ -37,7 +37,8 @@ public class NotificationSchemaMigration implements ApplicationRunner {
             String sql;
             if (database.contains("mysql") || database.contains("mariadb")) {
                 sql = "ALTER TABLE notifications MODIFY COLUMN event_id INTEGER NULL";
-            } else if (database.contains("h2")) {
+            } else if (database.contains("h2") || database.contains("postgresql")) {
+                // Render 上用 Postgres，語法跟 H2 一樣
                 sql = "ALTER TABLE notifications ALTER COLUMN event_id DROP NOT NULL";
             } else {
                 throw new SQLException("Unsupported database for notifications.event_id migration: " + database);
