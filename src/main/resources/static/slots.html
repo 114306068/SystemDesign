@@ -143,9 +143,9 @@
     }
 
     function applyButton(s) {
-      if (!me) return '<a href="login.html">登入主辦方帳號後可申請</a>';
+      if (!me) return '<a href="login.html">登入表演者帳號後可申請</a>';
       if (myRole !== "performer" && myRole !== "admin") {
-        return '<button type="button" disabled title="只有主辦方 / 表演者帳號可以申請">申請此空檔</button>';
+        return '<button type="button" disabled title="只有表演者帳號可以申請">申請此空檔</button>';
       }
       return `<button type="button" onclick="applySlot(${s.id})">申請此空檔</button>`;
     }
@@ -211,7 +211,7 @@
 
     async function loadMyApplications() {
       if (!me) {
-        myAppsEl.innerHTML = '<li class="empty">請先 <a href="login.html">登入主辦方帳號</a> 以查看申請進度。</li>';
+        myAppsEl.innerHTML = '<li class="empty">請先 <a href="login.html">登入表演者帳號</a> 以查看申請進度。</li>';
         return;
       }
 

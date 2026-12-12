@@ -103,7 +103,7 @@ public class CrawlerPipeline {
     private record Classification(String category, String genre) {}
 
     private Classification classifyEvent(RawEvent raw, List<Performer> existingPerformers) {
-        // 1. 優先採用資料庫既有表演者的類型與風格（例如表演者自行認領設定、或先前已辨識過）
+        // 1. 優先採用資料庫既有表演者的類型與風格（例如公開檔案設定或先前已辨識過）
         for (Performer p : existingPerformers) {
             if (p.getGenre() != null && !p.getGenre().isBlank()) {
                 String cat = (p.getCategory() != null && !p.getCategory().isBlank())

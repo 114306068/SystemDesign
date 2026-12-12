@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Gig Radar — 主辦方後台</title>
+  <title>Gig Radar — 表演者工作台</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -11,14 +11,14 @@
     <h1>Gig Radar <span>演出雷達</span></h1>
     <nav>
       <a href="performer.html?tab=events" class="active">演出資訊發布</a>
-      <a href="performer-profile.html">主辦方資料</a>
-      <a href="slots.html">場地租借</a>
       <a href="performer.html?tab=merch">周邊管理</a>
+      <a href="slots.html">場地租借</a>
+      <a href="performer-profile.html">帳號設定</a>
     </nav>
   </header>
 
   <main>
-    <p id="status" class="muted">載入主辦方後台資料中…</p>
+    <p id="status" class="muted">載入表演者工作台資料中…</p>
     <!-- 分頁 1：演出資訊發布（?tab=events） -->
     <div class="panels" id="tab-events-view" hidden>
       <div class="panel">
@@ -159,6 +159,7 @@
 
   <script src="nav.js"></script>
   <script>
+    const $ = id => document.getElementById(id);
     const statusEl = document.getElementById("status");
     const eventsViewEl = document.getElementById("tab-events-view");
     const merchViewEl = document.getElementById("tab-merch-view");
@@ -678,13 +679,13 @@
       try {
         me = await api("/api/me?t=" + Date.now());
       } catch (_) {
-        statusEl.innerHTML = '請先 <a href="login.html">登入主辦方帳號</a>。';
+        statusEl.innerHTML = '請先 <a href="login.html">登入表演者帳號</a>。';
         return;
       }
 
       const role = String(me.role || "").replace(/^ROLE_/i, "").trim().toLowerCase();
       if (role !== "performer" && role !== "admin") {
-        statusEl.textContent = "此頁面僅限「主辦方 / 表演者」帳號使用。";
+        statusEl.textContent = "此頁面僅限表演者帳號使用。";
         return;
       }
 
@@ -697,7 +698,7 @@
             statusEl.textContent = error.message;
             return;
           }
-          statusEl.innerHTML = '請先至<a href="performer-profile.html">主辦方資料</a>建立或認領表演者資料。';
+          statusEl.innerHTML = '尚未建立公開檔案。<a class="action-button" href="performer-profile.html">⚙️ 帳號設定</a>';
           eventsViewEl.hidden = true;
           merchViewEl.hidden = true;
           return;
@@ -780,89 +781,6 @@
 
     document.getElementById("pickup-event-select").addEventListener("change", (e) => {
       loadPickupList(e.target.value);
-    });
-
-    $("performer-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const name = $("pf-name").value.trim();
-      const genre = $("pf-genre").value || null;
-      try {
-        await api("/api/me/performer", { method: "POST", body: JSON.stringify({ name, genre }) });
-      } catch (err) {
-        // 名稱已經在平台上（例如爬蟲從演出資料建立的），詢問是否認領
-        const performers = await api("/api/performers").catch(() => []);
-        const same = Array.isArray(performers) ? performers.find((p) => p.name === name) : null;
-        if (!same || !confirm(`平台上已經有「${name}」（可能是從演出資料自動建立的）。\n這就是你的團 / 你本人嗎？按「確定」認領這個表演者。`)) {
-          showMsg("pf-msg", err.message);
-          return;
-        }
-        try {
-          await api("/api/me/performer", { method: "POST", body: JSON.stringify({ performer_id: same.id }) });
-        } catch (claimErr) {
-          showMsg("pf-msg", claimErr.message);
-          return;
-        }
-      }
-      showMsg("pf-msg", "表演者資料已建立，可以開始上架商品了！", true);
-      await loadMerch();
-    });
-
-    $("pd-image").addEventListener("input", updateImagePreview);
-    $("pd-cancel").addEventListener("click", () => {
-      resetProductForm();
-      $("pd-msg").textContent = "";
-    });
-
-    $("product-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const imageUrl = $("pd-image").value.trim();
-      if (imageUrl && !isHttpUrl(imageUrl)) {
-        showMsg("pd-msg", "圖片網址要用 http:// 或 https:// 開頭");
-        return;
-      }
-      try {
-        if (editingProductId) {
-          await api(`/api/products/${editingProductId}`, { method: "PUT", body: JSON.stringify(productBody()) });
-          showMsg("pd-msg", "商品已更新！", true);
-        } else {
-          await api(`/api/performers/${myPerformer.id}/products`, { method: "POST", body: JSON.stringify(productBody()) });
-          showMsg("pd-msg", "商品已上架！觀眾現在可以在周邊預購頁看到。", true);
-        }
-        resetProductForm();
-        await loadMyProducts();
-      } catch (err) {
-        showMsg("pd-msg", err.message);
-      }
-    });
-
-    $("my-products").addEventListener("click", async (e) => {
-      const editId = e.target.dataset.edit;
-      const toggleId = e.target.dataset.toggle;
-      const product = myProducts.find((p) => String(p.id) === (editId || toggleId));
-      if (!product) return;
-      if (editId) {
-        startEdit(product);
-        return;
-      }
-      const nextActive = !product.active;
-      if (!nextActive && !confirm(`確定要下架「${product.name}」嗎？\n下架後觀眾看不到也不能再預購，已成立的訂單不受影響。`)) return;
-      try {
-        await api(`/api/products/${product.id}`, {
-          method: "PUT",
-          body: JSON.stringify({
-            name: product.name,
-            price: Number(product.price),
-            stock: product.stock,
-            description: product.description,
-            image_url: product.image_url,
-            active: nextActive
-          })
-        });
-        if (editingProductId === product.id) resetProductForm();
-        await loadMyProducts();
-      } catch (err) {
-        alert(err.message);
-      }
     });
 
     renderGenreOptions(categoryEl.value);

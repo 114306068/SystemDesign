@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>表演者個人頁｜Gig Radar</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="social-profile-body">
+  <header>
+    <h1>Gig Radar <span>演出雷達</span></h1>
+    <nav></nav>
+  </header>
+
+  <main class="social-profile-page">
+    <p><a class="action-button" href="performers.html">← 返回表演者探索</a></p>
+    <p id="profile-status" class="muted" role="status">載入表演者個人頁中…</p>
+    <article id="profile" class="panel social-profile-shell" hidden>
+      <div class="social-profile-cover-wrap">
+        <div id="profile-cover-placeholder" class="social-profile-cover-placeholder" aria-hidden="true"></div>
+        <img id="profile-cover" class="social-profile-cover" alt="" hidden>
+      </div>
+      <div class="social-profile-identity">
+        <img id="profile-avatar" class="social-profile-avatar" alt="" hidden>
+        <span id="profile-avatar-placeholder" class="social-profile-avatar social-profile-avatar-placeholder" aria-hidden="true"></span>
+        <div>
+          <h2 id="profile-name" class="social-profile-name"></h2>
+          <div class="social-profile-meta">
+            <span id="profile-genre" class="tag" hidden></span>
+            <span id="follower-count" class="muted"></span>
+          </div>
+        </div>
+        <button id="follow-button" type="button" hidden></button>
+      </div>
+
+      <div class="social-profile-layout">
+        <aside class="social-profile-sidebar">
+          <section class="social-profile-about" aria-label="表演者介紹">
+            <p class="social-profile-section-kicker">ABOUT</p>
+            <h3>關於我們</h3>
+            <p id="profile-bio" class="social-profile-bio"></p>
+            <div class="social-profile-links-wrap">
+              <h4>找到我們</h4>
+              <div id="profile-links" class="social-profile-links"></div>
+            </div>
+          </section>
+        </aside>
+
+        <section class="social-feed" aria-labelledby="feed-heading">
+          <div class="social-feed-heading">
+            <div>
+              <p class="social-profile-section-kicker">LATEST FROM THE SCENE</p>
+              <h3 id="feed-heading">動態與演出</h3>
+            </div>
+            <span>近況・現場・新消息</span>
+          </div>
+          <form id="post-form" class="panel social-composer" hidden>
+            <label for="post-content">分享近況</label>
+            <textarea id="post-content" maxlength="2000" placeholder="分享新消息、排練近況或想對觀眾說的話"></textarea>
+            <button type="submit">發布動態</button>
+            <p id="post-message" class="msg" role="status"></p>
+          </form>
+          <p id="feed-status" class="muted" role="status">載入動態中…</p>
+          <div id="feed-list"></div>
+        </section>
+      </div>
+    </article>
+  </main>
+
+  <script src="nav.js"></script>
+  <script>
+    const profileStatusEl = document.getElementById("profile-status");
+    const feedStatusEl = document.getElementById("feed-status");
+    const feedListEl = document.getElementById("feed-list");
+    const followButton = document.getElementById("follow-button");
+    const profileId = Number(new URLSearchParams(location.search).get("id"));
+    let profile = null;
+    let viewer = null;
+    let performerFollow = null;
+    let events = [];
+    let posts = [];
+
+    function esc(value) {
+      return String(value ?? "").replace(/[&<>"']/g, char => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[char]);
+    }
+
+    function httpUrl(value) {
+      try {
+        const url = new URL(value, location.origin);
+        return ["http:", "https:"].includes(url.protocol) ? url.href : "";
+      } catch {
+        return "";
+      }
+    }
+
+    function safeImageUrl(value) {
+      if (/^\/api\/products\/images\/[0-9a-f-]+\.(jpg|png|gif)$/i.test(value || "")) return value;
+      return httpUrl(value);
+    }
+
+    async function request(path, { method = "GET", body } = {}) {
+      const headers = {};
+      if (body !== undefined) headers["Content-Type"] = "application/json";
+      if (method !== "GET") {
+        const token = document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/);
+        if (token) headers["X-XSRF-TOKEN"] = decodeURIComponent(token[1]);
+      }
+      const response = await fetch(path, {
+        method,
+        headers,
+        credentials: "same-origin",
+        body: body === undefined ? undefined : JSON.stringify(body)
+      });
+      if (response.status === 204) return null;
+      const data = response.headers.get("content-type")?.includes("application/json")
+        ? await response.json()
+        : null;
+      if (!response.ok) {
+        const error = new Error(data?.detail || `錯誤 ${response.status}`);
+        error.status = response.status;
+        throw error;
+      }
+      return data;
+    }
+
+    function renderProfile(data) {
+      profile = data;
+      const performer = data.performer;
+      document.title = `${performer.name}｜Gig Radar 表演者`;
+      document.getElementById("profile-name").textContent = performer.name || "表演者";
+      const genreEl = document.getElementById("profile-genre");
+      genreEl.hidden = !performer.genre;
+      genreEl.textContent = performer.genre || "";
+      document.getElementById("follower-count").textContent = `追蹤者 ${data.follower_count}`;
+      document.getElementById("profile-bio").textContent = performer.bio || "尚未填寫簡介。";
+
+      const avatar = safeImageUrl(performer.avatar_url || performer.avatarUrl);
+      const avatarEl = document.getElementById("profile-avatar");
+      const avatarPlaceholderEl = document.getElementById("profile-avatar-placeholder");
+      avatarEl.hidden = !avatar;
+      avatarPlaceholderEl.hidden = !!avatar;
+      if (avatar) avatarEl.src = avatar;
+      else avatarEl.removeAttribute("src");
+      avatarPlaceholderEl.textContent = (performer.name || "?").slice(0, 1);
+
+      const cover = safeImageUrl(performer.cover_url || performer.coverUrl);
+      const coverEl = document.getElementById("profile-cover");
+      document.getElementById("profile-cover-placeholder").hidden = !!cover;
+      coverEl.hidden = !cover;
+      if (cover) coverEl.src = cover;
+      else coverEl.removeAttribute("src");
+
+      const links = performer.social_links || performer.socialLinks || [];
+      document.getElementById("profile-links").innerHTML = links.map(value => {
+        const href = httpUrl(value);
+        if (!href) return "";
+        const label = new URL(href).hostname.replace(/^www\./i, "");
+        return `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(label)} ↗</a>`;
+      }).join("");
+
+      const postForm = document.getElementById("post-form");
+      postForm.hidden = !data.owner;
+      followButton.hidden = data.owner;
+      renderFollowButton();
+      document.getElementById("profile").hidden = false;
+      profileStatusEl.hidden = true;
+    }
+
+    function renderFollowButton() {
+      if (!profile || profile.owner) return;
+      followButton.className = profile.following ? "secondary" : "";
+      followButton.textContent = viewer
+        ? profile.following ? "取消追蹤" : "追蹤表演者"
+        : "登入後追蹤";
+      followButton.setAttribute("aria-pressed", String(profile.following));
+    }
+
+    function formatTimestamp(value) {
+      return value ? String(value).replace("T", " ").slice(0, 16) : "";
+    }
+
+    function renderPost(post) {
+      const commentsHtml = post.comments.map(comment => `
+        <li class="social-comment">
+          <div class="social-comment-meta">
+            <strong>${esc(comment.display_name)}</strong>
+            <span>${esc(formatTimestamp(comment.created_at))}</span>
+          </div>
+          <p>${esc(comment.content)}</p>
+          ${comment.mine ? `<button type="button" class="secondary" data-delete-comment="${comment.id}" data-post-id="${post.id}">刪除留言</button>` : ""}
+        </li>
+      `).join("");
+      const commentForm = profile.can_interact
+        ? `<form class="social-comment-form" data-comment-form="${post.id}">
+             <textarea name="content" maxlength="1000" required placeholder="寫下留言…"></textarea>
+             <button type="submit">留言</button>
+           </form>`
+        : profile.owner
+          ? ""
+        : viewer
+          ? `<p class="muted">觀眾帳號可以按讚或留言。</p>`
+          : `<p class="muted"><a href="login.html">登入</a>後即可留言。</p>`;
+      return `
+        <article class="panel social-post" data-post="${post.id}">
+          <div class="social-post-meta">
+            <span>${esc(formatTimestamp(post.created_at))}</span>
+            ${profile.owner ? `<button type="button" class="secondary" data-delete-post="${post.id}">刪除動態</button>` : ""}
+          </div>
+          <p class="social-post-content">${esc(post.content)}</p>
+          <div class="social-post-actions">
+            ${profile.can_interact
+              ? `<button type="button" class="secondary" data-like-post="${post.id}" aria-pressed="${post.liked}">${post.liked ? "♥" : "♡"} ${post.like_count}</button>`
+              : `<span class="muted">♡ ${post.like_count} 個讚</span>`}
+            <span class="muted">${post.comment_count} 則留言</span>
+          </div>
+          <ul class="social-comments">${commentsHtml}</ul>
+          ${commentForm}
+        </article>
+      `;
+    }
+
+    function renderEvent(event) {
+      const date = event.event_date || event.eventDate || "日期待定";
+      const time = String(event.start_time || event.startTime || "").slice(0, 5);
+      const venue = event.venue?.name || event.venueName || "場地待公布";
+      const ticket = httpUrl(event.ticket_url || event.ticketUrl || "");
+      return `
+        <article class="panel social-post social-event">
+          <div class="social-post-meta"><strong>發布演出</strong><span>${esc(formatTimestamp(event.updated_at || event.updatedAt))}</span></div>
+          <h4>${esc(event.title || "未命名演出")}</h4>
+          <p>${esc(date)}${time ? ` ${esc(time)}` : ""} · ${esc(venue)}</p>
+          ${event.description ? `<p class="social-post-content">${esc(event.description)}</p>` : ""}
+          ${ticket ? `<a href="${esc(ticket)}" target="_blank" rel="noopener noreferrer">活動／購票資訊 ↗</a>` : ""}
+        </article>
+      `;
+    }
+
+    function renderFeed() {
+      const items = [
+        ...posts.map(post => ({ kind: "post", date: Date.parse(post.created_at), value: post })),
+        ...events.map(event => ({ kind: "event", date: Date.parse(event.updated_at || event.updatedAt || event.event_date || event.eventDate), value: event }))
+      ].sort((a, b) => (Number.isFinite(b.date) ? b.date : 0) - (Number.isFinite(a.date) ? a.date : 0));
+      feedListEl.innerHTML = items.map(item =>
+        item.kind === "post" ? renderPost(item.value) : renderEvent(item.value)
+      ).join("");
+      feedStatusEl.textContent = items.length ? "" : "還沒有發布動態或近期演出。";
+    }
+
+    async function loadFeed() {
+      const [nextPosts, nextEvents] = await Promise.all([
+        request(`/api/performers/${profile.performer.id}/posts`),
+        request(`/api/performers/${profile.performer.id}/events`)
+      ]);
+      posts = nextPosts;
+      events = nextEvents;
+      renderFeed();
+    }
+
+    async function init() {
+      if (!Number.isInteger(profileId) || profileId < 1) {
+        profileStatusEl.textContent = "網址中的表演者編號無效。";
+        return;
+      }
+
+      try {
+        try {
+          viewer = await request("/api/me");
+        } catch (error) {
+          if (error.status !== 401) throw error;
+        }
+        const data = await request(`/api/performers/${profileId}`);
+        if (viewer && data.following) {
+          const follows = await request("/api/me/follows");
+          performerFollow = follows.find(item =>
+            item.target_type === "performer" && item.performer?.id === profileId
+          ) || null;
+        }
+        renderProfile(data);
+        try {
+          await loadFeed();
+        } catch (error) {
+          feedStatusEl.textContent = `動態載入失敗：${error.message}`;
+        }
+      } catch (error) {
+        profileStatusEl.textContent = error.status === 404
+          ? "找不到這個表演者個人頁。"
+          : `載入失敗：${error.message}`;
+      }
+    }
+
+    followButton.addEventListener("click", async () => {
+      if (!viewer) {
+        location.href = "login.html";
+        return;
+      }
+      followButton.disabled = true;
+      try {
+        if (profile.following) {
+          if (!performerFollow) {
+            const follows = await request("/api/me/follows");
+            performerFollow = follows.find(item =>
+              item.target_type === "performer" && item.performer?.id === profile.performer.id
+            ) || null;
+          }
+          if (!performerFollow) throw new Error("找不到追蹤資料，請重新載入頁面。");
+          await request(`/api/me/follows/${performerFollow.id}`, { method: "DELETE" });
+          performerFollow = null;
+          profile.following = false;
+          profile.follower_count -= 1;
+        } else {
+          performerFollow = await request("/api/me/follows", {
+            method: "POST",
+            body: { target_type: "performer", performer_id: profile.performer.id }
+          });
+          profile.following = true;
+          profile.follower_count += 1;
+        }
+        document.getElementById("follower-count").textContent = `追蹤者 ${profile.follower_count}`;
+        renderFollowButton();
+      } catch (error) {
+        profileStatusEl.hidden = false;
+        profileStatusEl.textContent = `追蹤操作失敗：${error.message}`;
+      } finally {
+        followButton.disabled = false;
+      }
+    });
+
+    document.getElementById("post-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      const contentEl = document.getElementById("post-content");
+      const messageEl = document.getElementById("post-message");
+      try {
+        await request("/api/me/performer/posts", { method: "POST", body: { content: contentEl.value } });
+        contentEl.value = "";
+        messageEl.className = "msg ok";
+        messageEl.textContent = "動態已發布。";
+        await loadFeed();
+      } catch (error) {
+        messageEl.className = "msg error";
+        messageEl.textContent = error.message;
+      }
+    });
+
+    feedListEl.addEventListener("click", async event => {
+      const likeButton = event.target.closest("[data-like-post]");
+      const deletePostButton = event.target.closest("[data-delete-post]");
+      const deleteCommentButton = event.target.closest("[data-delete-comment]");
+      try {
+        if (likeButton) {
+          const postId = likeButton.dataset.likePost;
+          await request(`/api/performer-posts/${postId}/likes`, {
+            method: likeButton.getAttribute("aria-pressed") === "true" ? "DELETE" : "POST"
+          });
+          await loadFeed();
+        } else if (deletePostButton && confirm("確定刪除這則動態？")) {
+          await request(`/api/me/performer/posts/${deletePostButton.dataset.deletePost}`, { method: "DELETE" });
+          await loadFeed();
+        } else if (deleteCommentButton && confirm("確定刪除這則留言？")) {
+          await request(`/api/performer-posts/${deleteCommentButton.dataset.postId}/comments/${deleteCommentButton.dataset.deleteComment}`,
+            { method: "DELETE" });
+          await loadFeed();
+        }
+      } catch (error) {
+        feedStatusEl.textContent = `操作失敗：${error.message}`;
+      }
+    });
+
+    feedListEl.addEventListener("submit", async event => {
+      const form = event.target.closest("[data-comment-form]");
+      if (!form) return;
+      event.preventDefault();
+      const content = new FormData(form).get("content");
+      try {
+        await request(`/api/performer-posts/${form.dataset.commentForm}/comments`, {
+          method: "POST",
+          body: { content }
+        });
+        await loadFeed();
+      } catch (error) {
+        feedStatusEl.textContent = `留言失敗：${error.message}`;
+      }
+    });
+
+    init();
+  </script>
+</body>
+</html>

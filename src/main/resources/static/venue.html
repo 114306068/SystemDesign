@@ -259,7 +259,7 @@
       } else {
         appList.innerHTML = allRequests
           .map((a) => {
-            const applicant = a.performer?.name || a.performer_name || a.performerName || a.applicant_name || a.applicantName || "主辦方";
+            const applicant = a.performer?.name || a.performer_name || a.performerName || a.applicant_name || a.applicantName || "表演者";
             const st = String(a.status || "pending").toLowerCase();
             return `
               <li>

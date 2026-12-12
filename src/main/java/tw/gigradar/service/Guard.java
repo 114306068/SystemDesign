@@ -33,11 +33,11 @@ public class Guard {
         }
     }
 
-    /** 登入者認領的表演者。還沒認領就不能申請檔期、上架商品、買曝光。 */
+    /** 登入者建立的表演者資料。尚未建立就不能申請檔期、上架商品、買曝光。 */
     public Performer myPerformer(AppUserDetails me) {
         requireRole(me, UserRole.performer, "表演者");
         return performers.findByUserId(me.getId())
-                .orElseThrow(() -> forbidden("請先到「表演者後台」建立或認領你的表演者資料"));
+                .orElseThrow(() -> forbidden("請先到「帳號設定」建立你的公開檔案"));
     }
 
     /** 登入者管理、而且已通過審核的場館。 */

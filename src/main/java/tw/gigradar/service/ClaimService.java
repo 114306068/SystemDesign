@@ -28,10 +28,10 @@ import tw.gigradar.security.AppUserDetails;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * D1 認領：爬蟲先建立表演者 / 場館（沒有帳號），之後由本人認領。
+ * D1：表演者建立自己的公開資料；場地方可認領或登記場館。
  *
  * <ul>
- *   <li>表演者：直接認領或建立新的（一個帳號一團）。</li>
+ *   <li>表演者：建立新的公開資料（一個帳號一團）。</li>
  *   <li>場館：場地方申請認領或登記新場館 → pending → 管理者審核 approved / rejected。
  *       通過後才能上架空檔（3.1）。</li>
  * </ul>
@@ -66,23 +66,12 @@ public class ClaimService {
         if (performers.findByUserId(me.getId()).isPresent()) {
             throw conflict("你已經有表演者資料了");
         }
-        Performer performer;
-        if (req.performerId() != null) {
-            performer = performers.findById(req.performerId()).orElseThrow(() -> notFound("找不到這個表演者"));
-            if (performer.getUser() != null) {
-                throw conflict("這個表演者已經被其他帳號認領了");
-            }
-        } else {
-            String name = req.name() == null ? "" : req.name().strip();
-            if (name.isEmpty()) {
-                throw badRequest("請選擇要認領的表演者，或輸入新的表演者名稱");
-            }
-            if (performers.existsByName(name)) {
-                throw conflict("已經有同名的表演者，請改用「認領」");
-            }
-            String genre = req.genre() == null || req.genre().isBlank() ? null : req.genre().strip();
-            performer = performers.save(new Performer(name, genre));
+        String name = req.name().strip();
+        if (performers.existsByName(name)) {
+            throw conflict("平台已有同名的表演者資料，請聯絡管理員協助處理重複資料");
         }
+        String genre = req.genre() == null || req.genre().isBlank() ? null : req.genre().strip();
+        Performer performer = performers.save(new Performer(name, genre));
         performer.setUser(users.getReferenceById(me.getId()));
         return PerformerOut.from(performer);
     }
@@ -97,11 +86,17 @@ public class ClaimService {
         performer.setName(name);
         performer.setGenre(req.genre() == null || req.genre().isBlank() ? null : req.genre().strip());
         performer.setBio(req.bio() == null || req.bio().isBlank() ? null : req.bio().strip());
+        performer.setAvatarUrl(cleanImageUrl(req.avatarUrl()));
+        performer.setCoverUrl(cleanImageUrl(req.coverUrl()));
         List<String> links = req.socialLinks().stream().map(String::strip).filter(link -> !link.isEmpty()).toList();
         performer.getSocialLinks().clear();
         performer.getSocialLinks().addAll(links);
         performer.setSocialUrl(links.isEmpty() ? null : links.get(0));
         return PerformerOut.from(performer);
+    }
+
+    private static String cleanImageUrl(String url) {
+        return url == null || url.isBlank() ? null : url.strip();
     }
 
     // ---------- 場館 ----------

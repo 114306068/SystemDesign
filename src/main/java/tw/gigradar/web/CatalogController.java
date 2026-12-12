@@ -15,6 +15,8 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import tw.gigradar.dto.EventOut;
 import tw.gigradar.dto.PerformerOut;
+import tw.gigradar.dto.PerformerSocialDtos.DirectoryEntry;
+import tw.gigradar.dto.PerformerSocialDtos.Profile;
 import tw.gigradar.dto.VenueOut;
 import tw.gigradar.model.User;
 import tw.gigradar.model.Venue;
@@ -24,6 +26,7 @@ import tw.gigradar.repository.PerformerRepository;
 import tw.gigradar.repository.VenueRepository;
 import tw.gigradar.security.AppUserDetails;
 import tw.gigradar.service.AccountService;
+import tw.gigradar.service.PerformerSocialService;
 
 /** 場館與表演者的基本資料（D1）。 */
 @RestController
@@ -35,13 +38,15 @@ public class CatalogController {
     private final PerformerRepository performers;
     private final EventRepository events;
     private final AccountService accounts;
+    private final PerformerSocialService performerSocial;
 
     public CatalogController(VenueRepository venues, PerformerRepository performers,
-                             EventRepository events, AccountService accounts) {
+                             EventRepository events, AccountService accounts, PerformerSocialService performerSocial) {
         this.venues = venues;
         this.performers = performers;
         this.events = events;
         this.accounts = accounts;
+        this.performerSocial = performerSocial;
     }
 
     public record VenueCreate(
@@ -126,9 +131,27 @@ public class CatalogController {
     @GetMapping("/performers")
     @Transactional(readOnly = true)
     public List<PerformerOut> performers(
-            @RequestParam(name = "has_products", defaultValue = "false") boolean hasProducts) {
-        var list = hasProducts ? performers.findWithActiveProducts() : performers.findAllByOrderByNameAsc();
+            @RequestParam(name = "has_products", defaultValue = "false") boolean hasProducts,
+            @RequestParam(name = "profiles_only", defaultValue = "false") boolean profilesOnly) {
+        var list = hasProducts
+                ? performers.findWithActiveProducts()
+                : profilesOnly ? performers.findAllByUserIsNotNullOrderByNameAsc() : performers.findAllByOrderByNameAsc();
+        if (hasProducts && profilesOnly) {
+            list = list.stream().filter(performer -> performer.getUser() != null).toList();
+        }
         return list.stream().map(PerformerOut::from).toList();
+    }
+
+    @GetMapping("/performers/directory")
+    @Transactional(readOnly = true)
+    public List<DirectoryEntry> performerDirectory(@AuthenticationPrincipal AppUserDetails me) {
+        return performerSocial.directory(me);
+    }
+
+    @GetMapping("/performers/{performerId}")
+    public Profile publicPerformerProfile(@PathVariable int performerId,
+                                          @AuthenticationPrincipal AppUserDetails me) {
+        return performerSocial.profile(performerId, me);
     }
 
     /** 表演者之後的演出（預購周邊時選取貨場次）。 */

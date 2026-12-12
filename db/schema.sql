@@ -134,6 +134,31 @@ USE gig_radar;
         primary key (id)
     ) engine=InnoDB;
 
+    create table performer_post_comments (
+        id integer not null auto_increment,
+        content varchar(1000) not null,
+        created_at datetime(6) not null,
+        post_id integer not null,
+        user_id integer not null,
+        primary key (id)
+    ) engine=InnoDB;
+
+    create table performer_post_likes (
+        id integer not null auto_increment,
+        created_at datetime(6) not null,
+        post_id integer not null,
+        user_id integer not null,
+        primary key (id)
+    ) engine=InnoDB;
+
+    create table performer_posts (
+        id integer not null auto_increment,
+        content text not null,
+        created_at datetime(6) not null,
+        performer_id integer not null,
+        primary key (id)
+    ) engine=InnoDB;
+
     create table performer_social_links (
         performer_id integer not null,
         social_url varchar(500) not null,
@@ -143,8 +168,10 @@ USE gig_radar;
 
     create table performers (
         id integer not null auto_increment,
+        avatar_url varchar(500),
         bio text,
         category varchar(50),
+        cover_url varchar(500),
         created_at datetime(6) not null,
         genre varchar(50),
         name varchar(150) not null,
@@ -208,12 +235,6 @@ USE gig_radar;
         order_id integer,
         promotion_id integer,
         primary key (id)
-    ) engine=InnoDB;
-
-    create table user_roles (
-        user_id integer not null,
-        role enum ('admin','audience','performer','venue') not null,
-        primary key (user_id, role)
     ) engine=InnoDB;
 
     create table users (
@@ -299,6 +320,15 @@ USE gig_radar;
 
     alter table performer_aliases
        add constraint UK9t3g17lms1al1vhrn7hnk6qor unique (alias);
+
+    create index ix_performer_post_comments_feed
+       on performer_post_comments (post_id, created_at);
+
+    alter table performer_post_likes
+       add constraint uq_performer_post_like unique (post_id, user_id);
+
+    create index ix_performer_posts_feed
+       on performer_posts (performer_id, created_at);
 
     create index ix_performers_genre
        on performers (genre);
@@ -432,6 +462,36 @@ USE gig_radar;
        references performers (id)
        on delete cascade;
 
+    alter table performer_post_comments
+       add constraint FKahc2s4l8c354jflxyofykb0of
+       foreign key (post_id)
+       references performer_posts (id)
+       on delete cascade;
+
+    alter table performer_post_comments
+       add constraint FKi5r984bfdc0loknxa24uy0oi
+       foreign key (user_id)
+       references users (id)
+       on delete cascade;
+
+    alter table performer_post_likes
+       add constraint FK4yaqrw6cesb5if02vkbfshemx
+       foreign key (post_id)
+       references performer_posts (id)
+       on delete cascade;
+
+    alter table performer_post_likes
+       add constraint FK46pmontixihrwttmhix5r67r6
+       foreign key (user_id)
+       references users (id)
+       on delete cascade;
+
+    alter table performer_posts
+       add constraint FK6umht7q2i8i27snws8feigls3
+       foreign key (performer_id)
+       references performers (id)
+       on delete cascade;
+
     alter table performer_social_links
        add constraint FKj0k7aa70bfbiqwwu567o2taaf
        foreign key (performer_id)
@@ -481,11 +541,6 @@ USE gig_radar;
        add constraint FKgje9siaym6teookgssk58rjqf
        foreign key (promotion_id)
        references promotions (id);
-
-    alter table user_roles
-       add constraint FKhfh9dx7w3ubf1co1vdev94g3f
-       foreign key (user_id)
-       references users (id);
 
     alter table venue_aliases
        add constraint FKft12e38t058d06h2w8x7fgpyu

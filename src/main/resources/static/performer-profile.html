@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>主辦方資料｜Gig Radar</title>
+  <title>帳號設定｜Gig Radar</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -13,11 +13,11 @@
   </header>
 
   <main>
-    <p id="profile-status" class="muted">載入主辦方資料中…</p>
+    <p id="profile-status" class="muted">載入公開檔案中…</p>
 
     <section id="profile-panel" class="panel" hidden>
-      <h2>主辦方資料</h2>
-      <p class="muted">這些資訊會用在表演者頁面，讓觀眾認識你並找到社群。</p>
+      <h2>公開檔案設定</h2>
+      <p><a id="public-profile-link" class="action-button" href="" hidden>👤 預覽我的公開頁</a></p>
       <form id="profile-form" class="stack">
         <label>表演者名稱
           <input id="profile-name" maxlength="150" required>
@@ -28,6 +28,23 @@
         <label>簡介
           <textarea id="profile-bio" maxlength="3000" rows="5" placeholder="介紹表演者、音樂或活動"></textarea>
         </label>
+        <div class="profile-media-grid">
+          <div class="profile-media-field">
+            <label>頭像
+              <input id="profile-avatar-file" type="file" accept="image/jpeg,image/png,image/gif">
+            </label>
+            <img id="profile-avatar-preview" class="profile-image-preview avatar-preview" alt="頭像預覽" hidden>
+            <button type="button" class="secondary" id="clear-avatar">移除頭像</button>
+          </div>
+          <div class="profile-media-field">
+            <label>封面
+              <input id="profile-cover-file" type="file" accept="image/jpeg,image/png,image/gif">
+            </label>
+            <img id="profile-cover-preview" class="profile-image-preview cover-preview" alt="封面預覽" hidden>
+            <button type="button" class="secondary" id="clear-cover">移除封面</button>
+          </div>
+          <small class="muted">支援 JPG、PNG、GIF，圖片會在儲存公開檔案時上傳。</small>
+        </div>
         <div>
           <div class="social-links-heading">
             <h3>社群與網站連結</h3>
@@ -36,38 +53,27 @@
           <div id="social-links-list" class="stack"></div>
           <small class="muted">可新增最多 6 個公開網址，例如 Instagram、YouTube 或官方網站。</small>
         </div>
-        <button type="submit">儲存主辦方資料</button>
+        <button type="submit">儲存公開檔案</button>
       </form>
       <p id="profile-msg" class="msg"></p>
     </section>
 
     <section id="setup-panel" class="panel" hidden>
-      <h2>建立主辦方資料</h2>
-      <p class="muted">建立新表演者，或認領平台上尚未有人管理的表演者。</p>
+      <h2>建立我的公開檔案</h2>
+      <p class="muted">若平台已有同名資料，請聯絡管理員協助處理重複資料。</p>
       <form id="setup-form" class="stack">
-        <label>資料設定方式
-          <select id="setup-mode">
-            <option value="create">建立新的表演者</option>
-            <option value="claim">認領平台上的表演者</option>
-          </select>
+        <label>團體／表演者名稱
+          <input id="setup-name" maxlength="150" placeholder="輸入你的樂團或表演者名稱" required>
         </label>
-        <div id="create-fields" class="stack">
-          <label>表演者名稱
-            <input id="setup-name" maxlength="150" placeholder="輸入樂團或表演者名稱">
-          </label>
-          <label>音樂風格（選填）
-            <input id="setup-genre" maxlength="50" placeholder="例如：indie、rock">
-          </label>
-        </div>
-        <label id="claim-field" hidden>選擇要認領的表演者
-          <select id="setup-performer-id"></select>
+        <label>音樂風格（選填）
+          <input id="setup-genre" maxlength="50" placeholder="例如：indie、rock">
         </label>
-        <button type="submit">建立主辦方資料</button>
+        <button type="submit">建立我的公開檔案</button>
       </form>
       <p id="setup-msg" class="msg"></p>
     </section>
 
-    <p><a href="performer.html?tab=events">返回主辦方工作台 →</a></p>
+    <p><a class="action-button" href="performer.html?tab=events">← 返回表演者工作台</a></p>
   </main>
 
   <script src="app.js"></script>
@@ -76,6 +82,52 @@
     const $ = id => document.getElementById(id);
     const profilePanel = $("profile-panel");
     const setupPanel = $("setup-panel");
+    const profileImages = {
+      avatar: { url: "", file: null, previewUrl: "" },
+      cover: { url: "", file: null, previewUrl: "" }
+    };
+
+    function setImagePreview(kind, url) {
+      const preview = $(`profile-${kind}-preview`);
+      const state = profileImages[kind];
+      if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
+      state.previewUrl = state.file ? URL.createObjectURL(state.file) : "";
+      const src = state.previewUrl || url;
+      preview.hidden = !src;
+      if (src) preview.src = src;
+      else preview.removeAttribute("src");
+    }
+
+    function selectProfileImage(kind) {
+      const file = $(`profile-${kind}-file`).files[0] || null;
+      profileImages[kind].file = file;
+      setImagePreview(kind, profileImages[kind].url);
+    }
+
+    function clearProfileImage(kind) {
+      profileImages[kind].url = "";
+      profileImages[kind].file = null;
+      $(`profile-${kind}-file`).value = "";
+      setImagePreview(kind, "");
+    }
+
+    async function uploadProfileImage(file) {
+      const formData = new FormData();
+      formData.append("file", file);
+      const token = csrfToken();
+      const response = await fetch("/api/me/products/images", {
+        method: "POST",
+        headers: token ? { "X-XSRF-TOKEN": token } : {},
+        credentials: "same-origin",
+        body: formData
+      });
+      const result = response.headers.get("content-type")?.includes("application/json")
+        ? await response.json()
+        : null;
+      if (!response.ok) throw new Error(result?.detail || `錯誤 ${response.status}`);
+      if (!result?.url) throw new Error("圖片上傳沒有回傳圖片網址");
+      return result.url;
+    }
 
     function addSocialLink(value = "") {
       const rows = $("social-links-list");
@@ -103,8 +155,19 @@
 
     function showPerformer(performer) {
       $("profile-name").value = performer.name || "";
+      const publicProfileLink = $("public-profile-link");
+      publicProfileLink.href = `performer-public.html?id=${encodeURIComponent(performer.id)}`;
+      publicProfileLink.hidden = !performer.id;
       $("profile-genre").value = performer.genre || "";
       $("profile-bio").value = performer.bio || "";
+      profileImages.avatar.url = performer.avatar_url || performer.avatarUrl || "";
+      profileImages.cover.url = performer.cover_url || performer.coverUrl || "";
+      profileImages.avatar.file = null;
+      profileImages.cover.file = null;
+      $("profile-avatar-file").value = "";
+      $("profile-cover-file").value = "";
+      setImagePreview("avatar", profileImages.avatar.url);
+      setImagePreview("cover", profileImages.cover.url);
       $("social-links-list").replaceChildren();
       const links = performer.social_links?.length
         ? performer.social_links
@@ -115,17 +178,11 @@
       $("profile-status").textContent = `正在編輯「${performer.name}」的公開資料。`;
     }
 
-    function updateSetupMode() {
-      const claimMode = $("setup-mode").value === "claim";
-      $("create-fields").hidden = claimMode;
-      $("claim-field").hidden = !claimMode;
-      $("setup-name").required = !claimMode;
-      $("setup-performer-id").required = claimMode;
-    }
-
     $("add-social-link").addEventListener("click", () => addSocialLink());
-    $("setup-mode").addEventListener("change", updateSetupMode);
-    updateSetupMode();
+    $("profile-avatar-file").addEventListener("change", () => selectProfileImage("avatar"));
+    $("profile-cover-file").addEventListener("change", () => selectProfileImage("cover"));
+    $("clear-avatar").addEventListener("click", () => clearProfileImage("avatar"));
+    $("clear-cover").addEventListener("click", () => clearProfileImage("cover"));
 
     async function init() {
       const me = await currentUser();
@@ -134,7 +191,7 @@
         return;
       }
       if (me.role !== "performer") {
-        $("profile-status").textContent = "此頁面僅限主辦方帳號使用。";
+        $("profile-status").textContent = "此頁面僅限表演者帳號使用。";
         return;
       }
       try {
@@ -144,25 +201,21 @@
           $("profile-status").textContent = error.message;
           return;
         }
-        $("profile-status").textContent = "請先建立或認領表演者資料。";
+        $("profile-status").textContent = "尚未建立公開檔案。請先建立你的表演者頁面。";
         setupPanel.hidden = false;
-        const performers = await api("/api/performers");
-        const select = $("setup-performer-id");
-        select.replaceChildren(new Option("請選擇表演者", ""));
-        performers.forEach(performer => select.add(new Option(performer.name, performer.id)));
       }
     }
 
     $("setup-form").addEventListener("submit", async event => {
       event.preventDefault();
-      const claimMode = $("setup-mode").value === "claim";
-      const body = claimMode
-        ? { performer_id: Number($("setup-performer-id").value) }
-        : { name: $("setup-name").value.trim(), genre: $("setup-genre").value.trim() || null };
+      const body = {
+        name: $("setup-name").value.trim(),
+        genre: $("setup-genre").value.trim() || null
+      };
       try {
         showPerformer(await api("/api/me/performer", { method: "POST", body }));
         $("setup-msg").className = "msg ok";
-        $("setup-msg").textContent = "資料已建立，現在可以編輯簡介與社群連結。";
+        $("setup-msg").textContent = "公開檔案已建立，現在可以設定頭像、封面、簡介與社群連結。";
       } catch (error) {
         $("setup-msg").className = "msg error";
         $("setup-msg").textContent = error.message;
@@ -171,16 +224,22 @@
 
     $("profile-form").addEventListener("submit", async event => {
       event.preventDefault();
-      const body = {
-        name: $("profile-name").value.trim(),
-        genre: $("profile-genre").value.trim() || null,
-        bio: $("profile-bio").value.trim() || null,
-        social_links: [...$("social-links-list").querySelectorAll('input[name="social_link"]')]
-          .map(input => input.value.trim()).filter(Boolean)
-      };
       try {
+        const [avatarUrl, coverUrl] = await Promise.all([
+          profileImages.avatar.file ? uploadProfileImage(profileImages.avatar.file) : profileImages.avatar.url,
+          profileImages.cover.file ? uploadProfileImage(profileImages.cover.file) : profileImages.cover.url
+        ]);
+        const body = {
+          name: $("profile-name").value.trim(),
+          genre: $("profile-genre").value.trim() || null,
+          bio: $("profile-bio").value.trim() || null,
+          avatar_url: avatarUrl || null,
+          cover_url: coverUrl || null,
+          social_links: [...$("social-links-list").querySelectorAll('input[name="social_link"]')]
+            .map(input => input.value.trim()).filter(Boolean)
+        };
         showPerformer(await api("/api/me/performer", { method: "PUT", body }));
-        showMsg($("profile-msg"), "主辦方資料已儲存。", true);
+        showMsg($("profile-msg"), "公開檔案已儲存。", true);
       } catch (error) {
         showMsg($("profile-msg"), error.message);
       }

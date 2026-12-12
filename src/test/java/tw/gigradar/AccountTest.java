@@ -129,7 +129,7 @@ class AccountTest {
         JsonNode dup = body(mvc.perform(withJson(post("/api/auth/register"), Map.of(
                 "email", "audience@demo.tw", "password", "secret123", "display_name", "x", "role", "audience")))
                 .andExpect(status().isConflict()));
-        assertThat(dup.get("detail").asText()).isEqualTo("這個 Email 已經註冊過。要用同一個帳號加開身分，請輸入原本的密碼");
+        assertThat(dup.get("detail").asText()).isEqualTo("這個 Email 已經註冊，請直接登入；不同角色請使用不同 Email");
 
         JsonNode shortPw = body(mvc.perform(withJson(post("/api/auth/register"), Map.of(
                 "email", "a@b.tw", "password", "123", "display_name", "x", "role", "audience")))
@@ -238,54 +238,36 @@ class AccountTest {
         assertThat(body(call(get("/api/me/notifications?unread_only=true"), session))).isEmpty();
     }
 
-    // ---------- 一個帳號多個身分 ----------
+    // ---------- 一個帳號一種身分 ----------
 
     private ResultActions register(String email, String password, String role) throws Exception {
         return mvc.perform(withJson(post("/api/auth/register"),
-                Map.of("email", email, "password", password, "display_name", "雙身分", "role", role)));
+                Map.of("email", email, "password", password, "display_name", "測試帳號", "role", role)));
     }
 
     @Test
-    void registerSameEmailWithPasswordAddsRole() throws Exception {
+    void registerRejectsSameEmailForAnotherRole() throws Exception {
         register("both@example.com", "secret123", "audience").andExpect(status().isCreated());
 
-        // 同 Email、同密碼、不同身分 → 原帳號加開身分，並直接以新身分登入
-        ResultActions again = register("Both@Example.com", "secret123", "performer").andExpect(status().isCreated());
-        MockHttpSession session = (MockHttpSession) again.andReturn().getRequest().getSession(false);
+        JsonNode dup = body(register("Both@Example.com", "secret123", "performer").andExpect(status().isConflict()));
+        assertThat(dup.get("detail").asText()).isEqualTo("這個 Email 已經註冊，請直接登入；不同角色請使用不同 Email");
+        MockHttpSession session = login("both@example.com", "secret123");
         JsonNode me = body(call(get("/api/me"), session).andExpect(status().isOk()));
-        assertThat(me.get("role").asText()).isEqualTo("performer");
-        assertThat(me.get("roles")).extracting(JsonNode::asText).containsExactly("audience", "performer");
+        assertThat(me.get("role").asText()).isEqualTo("audience");
+        assertThat(me.get("roles")).extracting(JsonNode::asText).containsExactly("audience");
         assertThat(users.findAll().stream().filter(u -> u.getEmail().equals("both@example.com"))).hasSize(1);
 
-        // 已經有的身分不能再註冊一次
-        JsonNode dup = body(register("both@example.com", "secret123", "performer").andExpect(status().isConflict()));
-        assertThat(dup.get("detail").asText()).isEqualTo("這個帳號已經有這個身分了，請直接登入");
+        call(withJson(post("/api/me/roles"), Map.of("role", "performer")), session).andExpect(status().isNotFound());
+        call(withJson(post("/api/me/active-role"), Map.of("role", "performer")), session).andExpect(status().isNotFound());
     }
 
     @Test
-    void addAndSwitchRolesChangesPermissions() throws Exception {
+    void accountRoleCannotBeChangedAfterRegistration() throws Exception {
         MockHttpSession session = loginAudience();
         call(get("/api/me/performer"), session).andExpect(status().isForbidden());
 
-        // 沒有的身分不能切換
-        call(withJson(post("/api/me/active-role"), Map.of("role", "performer")), session).andExpect(status().isForbidden());
-
-        // 加開表演者 → 自動切換過去，權限立刻生效（還沒建表演者資料所以是 404，不再是 403）
-        JsonNode added = body(call(withJson(post("/api/me/roles"), Map.of("role", "performer")), session)
-                .andExpect(status().isCreated()));
-        assertThat(added.get("role").asText()).isEqualTo("performer");
-        assertThat(added.get("roles")).extracting(JsonNode::asText).containsExactly("audience", "performer");
-        call(get("/api/me/performer"), session).andExpect(status().isNotFound());
-
-        // 切回觀眾，表演者功能又不能用
-        JsonNode back = body(call(withJson(post("/api/me/active-role"), Map.of("role", "audience")), session)
-                .andExpect(status().isOk()));
-        assertThat(back.get("role").asText()).isEqualTo("audience");
-        call(get("/api/me/performer"), session).andExpect(status().isForbidden());
-
-        // 重複加開、加開管理者都不行
-        call(withJson(post("/api/me/roles"), Map.of("role", "performer")), session).andExpect(status().isConflict());
-        call(withJson(post("/api/me/roles"), Map.of("role", "admin")), session).andExpect(status().isBadRequest());
+        call(withJson(post("/api/me/roles"), Map.of("role", "performer")), session).andExpect(status().isNotFound());
+        call(withJson(post("/api/me/active-role"), Map.of("role", "performer")), session).andExpect(status().isNotFound());
         call(get("/api/admin/venue-claims"), session).andExpect(status().isForbidden());
     }
 }

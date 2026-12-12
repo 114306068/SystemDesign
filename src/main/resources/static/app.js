@@ -50,7 +50,7 @@ const TXN_LABEL = { match_commission: '媒合抽成', merch_commission: '周邊�
 
 // 依角色多一個後台連結
 const DASHBOARD = {
-  performer: ['performer.html?tab=events', '主辦方工作台'],
+  performer: ['performer.html?tab=events', '表演者工作台'],
   venue: ['venue.html', '場地後台'],
   admin: ['admin.html', '管理後台'],
 };

@@ -50,7 +50,7 @@ public class DemoData {
 
         // 基礎角色登入帳號（供切換觀眾 / 表演者 / 場地方 / 管理者視角）
         users.save(new User("audience@demo.tw", "一般觀眾", UserRole.audience, PasswordHasher.hash(PASSWORD)));
-        users.save(new User("band@demo.tw", "表演者／主辦方", UserRole.performer, PasswordHasher.hash(PASSWORD)));
+        users.save(new User("band@demo.tw", "表演者", UserRole.performer, PasswordHasher.hash(PASSWORD)));
         User venueOwner = users.save(new User("venue@demo.tw", "The Wall 場地方", UserRole.venue, PasswordHasher.hash(PASSWORD)));
         User admin = users.save(new User("admin@demo.tw", "平台管理者", UserRole.admin, PasswordHasher.hash(PASSWORD)));
 

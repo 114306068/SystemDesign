@@ -3,8 +3,6 @@ package tw.gigradar.web;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.http.HttpStatus;
@@ -17,10 +15,7 @@ import tw.gigradar.dto.MeOut;
 import tw.gigradar.dto.NotificationOut;
 import tw.gigradar.dto.PasswordChange;
 import tw.gigradar.dto.ProfileUpdate;
-import tw.gigradar.dto.RoleRequest;
-import tw.gigradar.model.User;
 import tw.gigradar.security.AppUserDetails;
-import tw.gigradar.security.SessionUpdater;
 import tw.gigradar.service.AccountService;
 import tw.gigradar.service.FollowService;
 
@@ -36,12 +31,10 @@ public class MeController {
 
     private final AccountService accounts;
     private final FollowService follows;
-    private final SessionUpdater sessions;
 
-    public MeController(AccountService accounts, FollowService follows, SessionUpdater sessions) {
+    public MeController(AccountService accounts, FollowService follows) {
         this.accounts = accounts;
         this.follows = follows;
-        this.sessions = sessions;
     }
 
     // ---------- 個人資料 ----------
@@ -63,27 +56,6 @@ public class MeController {
     @Operation(summary = "修改密碼（要輸入目前的密碼）")
     public void changePassword(@AuthenticationPrincipal AppUserDetails me, @Valid @RequestBody PasswordChange req) {
         accounts.changePassword(me.getId(), req);
-    }
-
-    // ---------- 身分（一個帳號可以同時是觀眾、表演者、場地方） ----------
-
-    @PostMapping("/roles")
-    @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "加開身分並切換過去（不能加開管理者；已經有這個身分回 409）")
-    public MeOut addRole(@AuthenticationPrincipal AppUserDetails me, @Valid @RequestBody RoleRequest req,
-                         HttpServletRequest request, HttpServletResponse response) {
-        User user = accounts.addRole(me.getId(), req.role());
-        sessions.refresh(user, request, response);
-        return MeOut.from(user);
-    }
-
-    @PostMapping("/active-role")
-    @Operation(summary = "切換目前使用中的身分（只能切到自己擁有的身分，否則 403）")
-    public MeOut switchRole(@AuthenticationPrincipal AppUserDetails me, @Valid @RequestBody RoleRequest req,
-                            HttpServletRequest request, HttpServletResponse response) {
-        User user = accounts.switchRole(me.getId(), req.role());
-        sessions.refresh(user, request, response);
-        return MeOut.from(user);
     }
 
     // ---------- 2.2 我的追蹤 ----------

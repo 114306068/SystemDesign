@@ -11,7 +11,7 @@ import tw.gigradar.model.enums.UserRole;
 
 /**
  * 登入中的使用者（存在 Session 裡）。Controller 用 {@code @AuthenticationPrincipal AppUserDetails me} 取得。
- * 角色轉成 Spring Security 的權限：audience → ROLE_AUDIENCE、admin → ROLE_ADMIN……
+ * 單一角色轉成 Spring Security 的權限：audience → ROLE_AUDIENCE、admin → ROLE_ADMIN……
  */
 public class AppUserDetails implements UserDetails, CredentialsContainer {
 

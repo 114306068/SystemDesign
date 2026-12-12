@@ -6,7 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.hibernate.annotations.CreationTimestamp;
 
-/** D1 表演者（樂團 / 喜劇演員）。爬蟲建立時 user 為空，表演者註冊後可認領（一個帳號只能認領一團）。 */
+/** D1 表演者（樂團 / 喜劇演員）。爬蟲建立的資料沒有帳號；表演者可另建自己的公開資料（一個帳號最多一團）。 */
 @Entity
 @Table(name = "performers", indexes = @Index(name = "ix_performers_genre", columnList = "genre"))
 public class Performer {
@@ -30,6 +30,12 @@ public class Performer {
 
     @Column(columnDefinition = "text")
     private String bio;
+
+    @Column(length = 500)
+    private String avatarUrl;
+
+    @Column(length = 500)
+    private String coverUrl;
 
     @Column(length = 500)
     private String socialUrl;
@@ -77,6 +83,10 @@ public class Performer {
     public void setGenre(String genre) { this.genre = genre; }
     public String getBio() { return bio; }
     public void setBio(String bio) { this.bio = bio; }
+    public String getAvatarUrl() { return avatarUrl; }
+    public void setAvatarUrl(String avatarUrl) { this.avatarUrl = avatarUrl; }
+    public String getCoverUrl() { return coverUrl; }
+    public void setCoverUrl(String coverUrl) { this.coverUrl = coverUrl; }
     public String getSocialUrl() { return socialUrl; }
     public void setSocialUrl(String socialUrl) { this.socialUrl = socialUrl; }
     public List<String> getSocialLinks() { return socialLinks; }

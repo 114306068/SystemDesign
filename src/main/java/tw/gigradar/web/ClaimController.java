@@ -24,7 +24,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.multipart.MultipartFile;
 
-/** D1 認領：表演者 / 場館與帳號綁定，場館認領要管理者審核。 */
+/** D1 表演者公開資料建立、場館認領與管理者審核。 */
 @RestController
 @RequestMapping("/api")
 @Tag(name = "認領與審核")
@@ -46,7 +46,7 @@ public class ClaimController {
 
     @PostMapping("/me/performer")
     @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "認領表演者（填 performer_id）或建立新的（填 name、genre）")
+    @Operation(summary = "建立新的表演者公開資料")
     public PerformerOut setupPerformer(@AuthenticationPrincipal AppUserDetails me, @Valid @RequestBody PerformerSetup req) {
         return claims.setupPerformer(me, req);
     }

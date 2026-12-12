@@ -36,17 +36,8 @@ public class AccountService {
         String email = AppUserDetailsService.normalizeEmail(req.email());
         User existing = users.findByEmail(email).orElse(null);
         if (existing != null) {
-            // 同一個人想多一個身分：密碼對就幫原帳號加開這個身分，不另外建帳號
-            if (!passwordEncoder.matches(req.password(), existing.getPasswordHash())) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT,
-                        "這個 Email 已經註冊過。要用同一個帳號加開身分，請輸入原本的密碼");
-            }
-            if (existing.hasRole(req.role())) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "這個帳號已經有這個身分了，請直接登入");
-            }
-            existing.addRole(req.role());
-            existing.switchRole(req.role());
-            return existing;
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "這個 Email 已經註冊，請直接登入；不同角色請使用不同 Email");
         }
         User user = new User(email, req.displayName().strip(), req.role(), passwordEncoder.encode(req.password()));
         user.setEmailVerified(false);
@@ -67,30 +58,6 @@ public class AccountService {
         user.setDistrict(blankToNull(req.district()));
         user.setFavoriteGenre(blankToNull(req.favoriteGenre()));
         return user; // 交易結束時 JPA 自動把修改寫回資料庫
-    }
-
-    /** 加開身分，並切換成這個身分。 */
-    public User addRole(Integer userId, UserRole role) {
-        if (role == UserRole.admin) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "不能自行加開管理者身分");
-        }
-        User user = get(userId);
-        if (user.hasRole(role)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "這個帳號已經有這個身分了");
-        }
-        user.addRole(role);
-        user.switchRole(role);
-        return user;
-    }
-
-    /** 切換目前使用中的身分（只能切到已擁有的身分）。 */
-    public User switchRole(Integer userId, UserRole role) {
-        User user = get(userId);
-        if (!user.hasRole(role)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "這個帳號沒有這個身分，請先加開");
-        }
-        user.switchRole(role);
-        return user;
     }
 
     public void changePassword(Integer userId, PasswordChange req) {

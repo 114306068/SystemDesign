@@ -9,7 +9,9 @@ import tw.gigradar.model.Performer;
 public interface PerformerRepository extends JpaRepository<Performer, Integer> {
     List<Performer> findAllByOrderByNameAsc();
 
-    /** 這個帳號認領的表演者（一個帳號最多一團）。 */
+    List<Performer> findAllByUserIsNotNullOrderByNameAsc();
+
+    /** 這個帳號建立的表演者公開資料（一個帳號最多一團）。 */
     Optional<Performer> findByUserId(Integer userId);
 
     boolean existsByName(String name);

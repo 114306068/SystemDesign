@@ -130,20 +130,20 @@ class ModulesTest {
     }
 
     @Test
-    void performerCreatesOrClaimsProfile() throws Exception {
+    void performerCreatesProfileWithoutClaimingExistingRecords() throws Exception {
         MockHttpSession newBand = registerPerformer("newband@demo.tw");
         call(newBand, get("/api/me/performer"), null, status().isNotFound());
         // 還沒建立表演者資料就不能申請檔期
         int slotId = fetch(null, "/api/slots").get(0).get("id").asInt();
         send(newBand, "/api/slots/" + slotId + "/requests", Map.of(), status().isForbidden());
 
-        // 霧島已被 band@demo.tw 認領
-        int kirishima = idOf(fetch(null, "/api/performers"), "/name", "霧島樂隊");
-        send(newBand, "/api/me/performer", Map.of("performer_id", kirishima), status().isConflict());
+        int existing = idOf(fetch(null, "/api/performers"), "/name", "小島民謠社");
+        send(newBand, "/api/me/performer", Map.of("performer_id", existing), status().isBadRequest());
+        send(newBand, "/api/me/performer", Map.of("name", "小島民謠社"), status().isConflict());
+        call(newBand, get("/api/me/performer"), null, status().isNotFound());
 
-        int folk = idOf(fetch(null, "/api/performers"), "/name", "小島民謠社");
-        JsonNode mine = send(newBand, "/api/me/performer", Map.of("performer_id", folk), status().isCreated());
-        assertThat(mine.get("name").asText()).isEqualTo("小島民謠社");
+        JsonNode mine = send(newBand, "/api/me/performer", Map.of("name", "新建測試樂團"), status().isCreated());
+        assertThat(mine.get("name").asText()).isEqualTo("新建測試樂團");
         send(newBand, "/api/me/performer", Map.of("name", "第二團"), status().isConflict()); // 一個帳號一團
     }
 
@@ -151,14 +151,66 @@ class ModulesTest {
     void performerUpdatesOwnPublicProfile() throws Exception {
         JsonNode updated = call(band, put("/api/me/performer"),
                 Map.of("name", "霧島樂隊", "genre", "indie", "bio", "來自台北的樂團",
+                        "avatar_url", "https://example.com/avatar.jpg",
+                        "cover_url", "/api/products/images/550e8400-e29b-41d4-a716-446655440000.jpg",
                         "social_links", List.of("https://instagram.com/kirishima", "https://example.com")),
                 status().isOk());
         assertThat(updated.get("bio").asText()).isEqualTo("來自台北的樂團");
+        assertThat(updated.get("avatar_url").asText()).isEqualTo("https://example.com/avatar.jpg");
+        assertThat(updated.get("cover_url").asText())
+                .isEqualTo("/api/products/images/550e8400-e29b-41d4-a716-446655440000.jpg");
         assertThat(updated.get("social_links").get(0).asText()).isEqualTo("https://instagram.com/kirishima");
         assertThat(updated.get("social_links").get(1).asText()).isEqualTo("https://example.com");
         assertThat(fetch(null, "/api/performers").findValuesAsText("bio")).contains("來自台北的樂團");
         call(audience, put("/api/me/performer"),
                 Map.of("name", "不屬於我的團", "social_links", List.of()), status().isForbidden());
+        call(band, put("/api/me/performer"),
+                Map.of("name", "霧島樂隊", "avatar_url", "javascript:alert(1)", "social_links", List.of()),
+                status().isBadRequest());
+    }
+
+    @Test
+    void organizerSocialProfileSupportsPostsLikesCommentsAndCrawlerFollowOnly() throws Exception {
+        int organizerId = idOf(fetch(null, "/api/performers"), "/name", "霧島樂隊");
+        int crawlerId = idOf(fetch(null, "/api/performers"), "/name", "小島民謠社");
+        JsonNode publicProfile = fetch(audience, "/api/performers/" + organizerId);
+        assertThat(publicProfile.get("can_interact").asBoolean()).isTrue();
+        assertThat(publicProfile.get("follower_count").asLong()).isPositive();
+
+        JsonNode created = send(band, "/api/me/performer/posts",
+                Map.of("content", "新歌正在準備中，期待很快和大家見面！"), status().isCreated());
+        int postId = created.get("id").asInt();
+        JsonNode feed = fetch(null, "/api/performers/" + organizerId + "/posts");
+        assertThat(feed).hasSize(1);
+        assertThat(feed.get(0).get("content").asText()).contains("新歌正在準備中");
+
+        call(audience, post("/api/performer-posts/" + postId + "/likes"), null, status().isNoContent());
+        JsonNode comment = send(audience, "/api/performer-posts/" + postId + "/comments",
+                Map.of("content", "期待新歌！"), status().isCreated());
+        assertThat(comment.get("content").asText()).isEqualTo("期待新歌！");
+
+        JsonNode updatedFeed = fetch(audience, "/api/performers/" + organizerId + "/posts");
+        assertThat(updatedFeed.get(0).get("like_count").asLong()).isEqualTo(1);
+        assertThat(updatedFeed.get(0).get("comment_count").asLong()).isEqualTo(1);
+        assertThat(updatedFeed.get(0).get("comments").get(0).get("mine").asBoolean()).isTrue();
+        call(venue, post("/api/performer-posts/" + postId + "/likes"), null, status().isForbidden());
+
+        JsonNode ownerProfile = fetch(band, "/api/performers/" + organizerId);
+        assertThat(ownerProfile.get("owner").asBoolean()).isTrue();
+        assertThat(ownerProfile.get("can_interact").asBoolean()).isFalse();
+        JsonNode ownerPost = send(band, "/api/me/performer/posts",
+                Map.of("content", "主辦方身分可直接管理自己的公開頁。"), status().isCreated());
+
+        send(audience, "/api/me/follows",
+                Map.of("target_type", "performer", "performer_id", crawlerId), status().isCreated());
+        call(audience, get("/api/performers/" + crawlerId), null, status().isNotFound());
+        call(audience, get("/api/performers/" + crawlerId + "/posts"), null, status().isNotFound());
+        JsonNode directory = fetch(audience, "/api/performers/directory");
+        assertThat(directory.findValuesAsText("following")).contains("true");
+
+        call(band, delete("/api/me/performer/posts/" + ownerPost.get("id").asInt()), null, status().isNoContent());
+        call(band, delete("/api/me/performer/posts/" + postId), null, status().isNoContent());
+        assertThat(fetch(null, "/api/performers/" + organizerId + "/posts")).isEmpty();
     }
 
     private MockHttpSession registerPerformer(String email) throws Exception {

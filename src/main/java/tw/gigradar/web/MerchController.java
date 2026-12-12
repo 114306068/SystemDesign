@@ -116,7 +116,7 @@ public class MerchController {
     }
 
     @PutMapping("/me/merch/orders/{orderId}/shipping-status")
-    @Operation(summary = "主辦方更新自己寄送訂單的模擬配送狀態")
+    @Operation(summary = "表演者更新自己寄送訂單的模擬配送狀態")
     public OrderOut shippingStatus(@AuthenticationPrincipal AppUserDetails me, @PathVariable int orderId,
                                    @Valid @RequestBody ShippingStatusRequest req) {
         return merch.updateShippingStatus(me, orderId, req);

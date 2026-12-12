@@ -10,7 +10,7 @@
 
 - 登入：<https://gig-radar-69bt.onrender.com/login.html>、註冊：<https://gig-radar-69bt.onrender.com/register.html>
 - API 文件：<https://gig-radar-69bt.onrender.com/docs>
-- 示範帳號：登入頁的快速登入按鈕（觀眾 / 主辦方 / 場地方），密碼皆為 `demo1234`
+- 示範帳號：登入頁的快速登入按鈕（觀眾 / 表演者 / 場地方），密碼皆為 `demo1234`
 - `main` 有新的 commit 時會自動重新部署（約 5–8 分鐘）
 - 免費方案：閒置 15 分鐘會休眠，第一次打開要等約 1 分鐘喚醒
 - 雲端主機抓不到 The Wall 的演出（artists.tw 擋雲端機房 IP），只有 Legacy 與女巫店；本機執行則三間都抓得到
@@ -43,12 +43,12 @@ macOS / Linux 把 `.\mvnw` 換成 `./mvnw`、`copy` 換成 `cp`。
 
 - 前端：<http://127.0.0.1:8000/>（演出查詢）、<http://127.0.0.1:8000/slots.html>（場地空檔）
 - API 文件（可直接在網頁上試打）：<http://127.0.0.1:8000/docs>
-- 登入：<http://127.0.0.1:8000/login.html>、註冊：<http://127.0.0.1:8000/register.html>（同一組 Email + 原密碼選新身分註冊 = 幫原帳號加開身分）。示範帳號密碼皆為 `demo1234`，每個角色登入後右上角會出現自己的後台：
+- 登入：<http://127.0.0.1:8000/login.html>、註冊：<http://127.0.0.1:8000/register.html>（每個 Email 固定一種角色；不同角色請使用不同 Email）。示範帳號密碼皆為 `demo1234`；導覽列的示範帳號按鈕會登入不同帳號：
 
   | 帳號 | 角色 | 可以示範 |
   |---|---|---|
   | `audience@demo.tw` | 觀眾 | 共用導覽列通知、追蹤、個人資料、周邊訂單（已有一筆付款完成，取貨碼 `DEMO2345`）；現場取貨或模擬寄送 |
-  | `band@demo.tw` | 表演者（霧島樂隊） | 主辦方工作台：演出、主辦方資料、周邊商品與訂單、取貨核銷、模擬配送 |
+  | `band@demo.tw` | 表演者（霧島樂隊） | 表演者工作台：演出、公開個人頁與動態、周邊商品與訂單、取貨核銷、模擬配送 |
   | `venue@demo.tw` | 場地方（北岸 Live House） | 場地後台：上架空檔、確認 / 婉拒申請（已有一筆霧島的申請等確認） |
   | `venue2@demo.tw` | 場地方（公館地下室，審核中） | 認領還沒通過，不能上架空檔 → 管理者核准後就可以 |
   | `admin@demo.tw` | 平台管理者 | 管理後台：場館認領審核、抽成規則、月營運報表 |
@@ -73,7 +73,7 @@ src/main/java/tw/gigradar/
     EventController          2.1 查詢演出                    ✅
     AuthController           註冊 / 登入（登出由 SecurityConfig 處理）✅
     MeController             個人資料、改密碼、2.2 追蹤、跨身分通知 ✅
-    ClaimController          表演者 / 場館認領、管理者審核    ✅
+    ClaimController          建立表演者資料、場館認領與管理者審核 ✅
     MatchingController       3.0 檔期與媒合（3.1–3.5）        ✅
     MerchController          4.0 周邊預購（4.1–4.3）          ✅
     BillingController        5.0 抽成、模擬付款、付費曝光、月報表 ✅
@@ -83,7 +83,7 @@ src/main/java/tw/gigradar/
   service/
     AccountService           註冊、個人資料、改密碼
     FollowService            2.2 追蹤 / 取消、2.3 我的通知、標為已讀
-    ClaimService             認領表演者 / 場館、管理者審核
+    ClaimService             建立表演者資料、場館認領與管理者審核
     MatchingService          3.1 上架空檔、3.3 申請、3.4 確認、3.5 建立演出並通知
     MerchService             商品規格與圖片、現場取貨／模擬寄送、訂單與配送狀態
     Guard                    角色與擁有權檢查（這個人能不能動這筆資料）
@@ -101,7 +101,8 @@ src/main/resources/
   application.properties     設定（資料庫帳密從 .env 讀）
   application-*.properties   各工作（seed / crawl / export-schema）專用設定
   static/                    前端：index（演出）、slots（空檔）、merch（周邊商店）、login、account（我的帳號）、
-                             performer（主辦方工作台）、performer-profile（主辦方資料）、venue / admin、app.js、style.css
+                             performers / performer-public（表演者探索、公開個人頁與動態）、performer（工作台）、
+                             performer-profile（公開檔案設定）、venue / admin、app.js、style.css
   crawler/sample_events.json 範例爬蟲資料
 src/test/java/               JUnit 測試
 db/schema.sql                MySQL DDL（自動產生，交 ERD 作業可附）
@@ -132,6 +133,7 @@ docs/ERD.md                  ERD（Mermaid，GitHub 上直接顯示圖）與設�
 - [x] 登入 / 註冊、個人資料
 - [x] 3.1 / 3.3 / 3.4 / 3.5 媒合流程（成交時建立 Event 並呼叫 `NotifyService.notifyFollowers`）
 - [x] 2.2 新增 / 取消追蹤、2.3 新演出通知；周邊訂單／付款／到貨通知集中在共用導覽列鈴鐺
+- [x] 表演者社群個人頁：頭像與封面、演出／近況動態、追蹤、按讚及留言；爬蟲資料僅提供追蹤
 - [x] 周邊相簿圖片上傳、尺寸／顏色價格規格、選規格與數量預購、現場取貨或模擬宅配／超商配送及訂單追蹤
 - 商品相片會保存在 `uploads/product-images`；部署時可用 `PRODUCT_IMAGES_DIR` 指定持久化磁碟路徑。
 - [x] 5.1 成交時寫入 transactions 抽成；5.2 付費曝光；5.3 模擬付款；5.4 月報表

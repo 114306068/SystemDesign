@@ -83,6 +83,25 @@ class ApiTest {
     }
 
     @Test
+    void publicPerformerProfilesOnlyIncludeClaimedPerformers() throws Exception {
+        JsonNode profiles = getJson("/api/performers?profiles_only=true");
+        assertThat(profiles).hasSize(1);
+        int profileId = profiles.get(0).get("id").asInt();
+        assertThat(getJson("/api/performers/" + profileId).at("/performer/id").asInt()).isEqualTo(profileId);
+
+        JsonNode allPerformers = getJson("/api/performers");
+        int unclaimedId = StreamSupport.stream(each(allPerformers).spliterator(), false)
+                .filter(performer -> performer.get("id").asInt() != profileId)
+                .findFirst().orElseThrow().get("id").asInt();
+        mvc.perform(get("/api/performers/" + unclaimedId)).andExpect(status().isNotFound());
+
+        JsonNode directory = getJson("/api/performers/directory");
+        assertThat(directory).hasSize(allPerformers.size());
+        assertThat(directory.findValuesAsText("profile_enabled")).contains("true");
+        assertThat(directory.findValuesAsText("profile_enabled")).contains("false");
+    }
+
+    @Test
     void searchBySourceType() throws Exception {
         CrawlSource source = crawlSources.save(new CrawlSource("Test crawler", "test-crawler", 1));
         Event crawlerEvent = new Event("Crawler event", venues.findAll().get(0), LocalDate.now().plusDays(2),
@@ -179,7 +198,9 @@ class ApiTest {
         mvc.perform(get("/login.html")).andExpect(status().isOk());
         mvc.perform(get("/register.html")).andExpect(status().isOk());
         mvc.perform(get("/account.html")).andExpect(status().isOk());
-        for (String page : new String[] {"/merch.html", "/performer.html", "/venue.html", "/admin.html"}) {
+        for (String page : new String[] {
+                "/merch.html", "/performer.html", "/performers.html", "/performer-public.html", "/venue.html", "/admin.html"
+        }) {
             mvc.perform(get(page)).andExpect(status().isOk());
         }
     }

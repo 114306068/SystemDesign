@@ -104,7 +104,7 @@ public class EventController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
-    @Operation(summary = "主辦方 / 表演者發布新演出資訊")
+    @Operation(summary = "表演者發布新演出資訊")
     public EventOut create(@AuthenticationPrincipal AppUserDetails me,
                            @Valid @RequestBody EventCreate req) {
         if (me == null) {
@@ -113,7 +113,7 @@ public class EventController {
         boolean isPerformerOrAdmin = me.getAuthorities().stream()
                 .anyMatch(a -> "ROLE_PERFORMER".equals(a.getAuthority()) || "ROLE_ADMIN".equals(a.getAuthority()));
         if (!isPerformerOrAdmin) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "只有主辦方 / 表演者帳號可以發布演出");
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "只有表演者帳號可以發布演出");
         }
 
         Venue venue = venues.findById(req.venueId())

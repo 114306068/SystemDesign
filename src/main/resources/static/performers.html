@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>表演者探索｜Gig Radar</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="performer-discovery-page">
+  <header>
+    <h1>Gig Radar <span>演出雷達</span></h1>
+    <nav></nav>
+  </header>
+
+  <main class="discovery-page">
+    <section class="discovery-hero" aria-labelledby="discovery-title">
+      <div class="discovery-hero-copy">
+        <p class="discovery-eyebrow">FIND YOUR SCENE</p>
+        <h2 id="discovery-title">找到你的下一個<br><span>音樂同好</span></h2>
+        <p>追蹤喜歡的表演者，看看他們的近況、演出與幕後故事。</p>
+        <div class="discovery-stats" aria-label="表演者數量">
+          <div><strong id="profile-count">—</strong><span>社群表演者</span></div>
+          <div><strong id="crawler-count">—</strong><span>更多表演者</span></div>
+        </div>
+      </div>
+      <div class="discovery-search-card">
+        <span class="discovery-search-icon" aria-hidden="true"></span>
+        <label for="performer-search">探索你的音樂圈</label>
+        <input id="performer-search" type="search" placeholder="輸入名稱或音樂風格">
+        <p>從一個名字或曲風開始，找到值得追蹤的表演者。</p>
+      </div>
+    </section>
+    <p id="performer-status" class="discovery-status muted" role="status">載入表演者資料中…</p>
+    <section class="discovery-section" aria-labelledby="profile-list-heading">
+      <div class="discovery-section-heading">
+        <div>
+          <p class="discovery-eyebrow">ORGANIZERS TO FOLLOW</p>
+          <h3 id="profile-list-heading">表演者個人頁</h3>
+          <p>最新動態、演出消息，都在這裡遇見。</p>
+        </div>
+      </div>
+      <ul class="cards" id="profile-list"></ul>
+      <p id="profile-empty" class="muted" hidden>目前還沒有建立個人頁的表演者。</p>
+    </section>
+    <section class="discovery-section discovery-section-secondary" aria-labelledby="crawler-list-heading">
+      <div class="discovery-section-heading">
+        <div>
+          <p class="discovery-eyebrow">MORE ARTISTS</p>
+          <h3 id="crawler-list-heading">更多表演者</h3>
+          <p>來自公開演出資料；追蹤後即可收到相關演出通知。</p>
+        </div>
+      </div>
+      <ul class="cards" id="crawler-list"></ul>
+      <p id="crawler-empty" class="muted" hidden>目前沒有其他表演者資料。</p>
+    </section>
+  </main>
+
+  <script src="nav.js"></script>
+  <script>
+    const statusEl = document.getElementById("performer-status");
+    const profileListEl = document.getElementById("profile-list");
+    const crawlerListEl = document.getElementById("crawler-list");
+    const searchEl = document.getElementById("performer-search");
+    let performers = [];
+    let signedIn = false;
+    let performerFollows = [];
+
+    function esc(value) {
+      return String(value ?? "").replace(/[&<>"']/g, char => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[char]);
+    }
+
+    async function request(path, { method = "GET", body } = {}) {
+      const headers = {};
+      if (body !== undefined) headers["Content-Type"] = "application/json";
+      if (method !== "GET") {
+        const token = document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/);
+        if (token) headers["X-XSRF-TOKEN"] = decodeURIComponent(token[1]);
+      }
+      const response = await fetch(path, {
+        method,
+        headers,
+        credentials: "same-origin",
+        body: body === undefined ? undefined : JSON.stringify(body)
+      });
+      if (response.status === 204) return null;
+      const data = response.headers.get("content-type")?.includes("application/json")
+        ? await response.json()
+        : null;
+      if (!response.ok) {
+        const error = new Error(data?.detail || `錯誤 ${response.status}`);
+        error.status = response.status;
+        throw error;
+      }
+      return data;
+    }
+
+    function performerCard(entry, profileEnabled) {
+      const performer = entry.performer;
+      const href = `performer-public.html?id=${encodeURIComponent(performer.id)}`;
+      const avatar = performer.avatar_url || performer.avatarUrl;
+      const cover = performer.cover_url || performer.coverUrl;
+      const coverHtml = profileEnabled && cover
+        ? `<img class="organizer-card-cover-image" src="${esc(cover)}" alt="" loading="lazy">`
+        : "";
+      const avatarHtml = profileEnabled && avatar
+        ? `<img class="organizer-card-avatar" src="${esc(avatar)}" alt="">`
+        : `<span class="organizer-card-avatar organizer-avatar-placeholder" aria-hidden="true">${esc((performer.name || "?").slice(0, 1))}</span>`;
+      const name = profileEnabled
+        ? `<a href="${href}">${esc(performer.name)}</a>`
+        : esc(performer.name);
+      const summary = profileEnabled && performer.bio
+        ? `<p>${esc(performer.bio)}</p>`
+        : "";
+      return `
+        <li class="card organizer-directory-card${profileEnabled ? " has-profile" : " follow-only"}">
+          <div class="organizer-card-cover">${coverHtml}</div>
+          <div class="organizer-directory-main">
+            ${avatarHtml}
+            <div class="organizer-directory-copy">
+              ${performer.genre ? `<span class="tag">${esc(performer.genre)}</span>` : ""}
+              <h4>${name}</h4>
+              ${summary}
+              <p class="organizer-card-followers"><strong>${entry.follower_count}</strong> 位追蹤者</p>
+              ${profileEnabled ? `<a href="${href}">走進主頁 <span aria-hidden="true">↗</span></a>` : ""}
+            </div>
+            <button type="button" class="secondary" data-follow-performer="${performer.id}">
+              ${entry.following ? "取消追蹤" : "追蹤"}
+            </button>
+          </div>
+        </li>
+      `;
+    }
+
+    function renderPerformers() {
+      const query = searchEl.value.trim().toLocaleLowerCase();
+      const visible = performers.filter(entry =>
+        `${entry.performer.name || ""} ${entry.performer.genre || ""}`.toLocaleLowerCase().includes(query)
+      );
+      const profiles = visible.filter(entry => entry.profile_enabled);
+      const crawlerPerformers = visible.filter(entry => !entry.profile_enabled);
+      profileListEl.innerHTML = profiles.map(entry => performerCard(entry, true)).join("");
+      crawlerListEl.innerHTML = crawlerPerformers.map(entry => performerCard(entry, false)).join("");
+      document.getElementById("profile-count").textContent =
+        performers.filter(entry => entry.profile_enabled).length;
+      document.getElementById("crawler-count").textContent =
+        performers.filter(entry => !entry.profile_enabled).length;
+      document.getElementById("profile-empty").hidden = profiles.length > 0;
+      document.getElementById("crawler-empty").hidden = crawlerPerformers.length > 0;
+      statusEl.textContent = visible.length
+        ? `共 ${visible.length} 位表演者`
+        : performers.length ? "找不到符合條件的表演者。" : "目前沒有可瀏覽或追蹤的表演者。";
+    }
+
+    searchEl.addEventListener("input", renderPerformers);
+
+    document.querySelector("main").addEventListener("click", async event => {
+      const button = event.target.closest("[data-follow-performer]");
+      if (!button) return;
+      if (!signedIn) {
+        location.href = "login.html";
+        return;
+      }
+      const entry = performers.find(item => item.performer.id === Number(button.dataset.followPerformer));
+      if (!entry) return;
+      button.disabled = true;
+      try {
+        if (entry.following) {
+          const follow = performerFollows.find(item =>
+            item.target_type === "performer" && item.performer?.id === entry.performer.id
+          );
+          if (!follow) throw new Error("找不到這筆追蹤資料，請重新載入頁面。");
+          await request(`/api/me/follows/${follow.id}`, { method: "DELETE" });
+        } else {
+          await request("/api/me/follows", {
+            method: "POST",
+            body: { target_type: "performer", performer_id: entry.performer.id }
+          });
+        }
+        await loadDirectory();
+      } catch (error) {
+        statusEl.textContent = `追蹤操作失敗：${error.message}`;
+        button.disabled = false;
+      }
+    });
+
+    async function loadDirectory() {
+      let viewer = null;
+      try {
+        viewer = await request("/api/me");
+      } catch (error) {
+        if (error.status !== 401) throw error;
+      }
+      signedIn = viewer !== null;
+      performerFollows = signedIn
+        ? (await request("/api/me/follows")).filter(item => item.target_type === "performer")
+        : [];
+      performers = await request("/api/performers/directory");
+      renderPerformers();
+    }
+
+    loadDirectory()
+      .then(() => {
+        renderPerformers();
+      })
+      .catch(error => {
+        statusEl.textContent = `載入失敗：${error.message}`;
+      });
+  </script>
+</body>
+</html>
