@@ -46,6 +46,23 @@
       background: transparent;
       color: #1d4ed8;
     }
+    .follow-btn {
+      flex: none;
+      padding: 0.2rem 0.65rem;
+      font-size: 0.8rem;
+      border-radius: 999px;
+      border: 1px solid #2563eb;
+      background: #fff;
+      color: #2563eb;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .follow-btn:hover { background: #eff6ff; }
+    .follow-btn.following { background: #2563eb; color: #fff; }
+    .follow-btn.following:hover { background: #1d4ed8; }
+    .follow-btn:disabled { opacity: 0.6; cursor: wait; }
+    .modal-follow-row { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+    .modal-follow-msg { font-size: 0.82rem; margin: 0.4rem 0 0; min-height: 1em; }
     .card .card-actions {
       display: flex;
       flex-wrap: wrap;
@@ -289,6 +306,7 @@
       </div>
       <h2 class="modal-title" id="modal-title"></h2>
       <div class="modal-info-box" id="modal-info"></div>
+      <p class="modal-follow-msg muted" id="modal-follow-msg" aria-live="polite"></p>
       <div id="modal-performers-section" hidden>
         <h3 class="modal-section-title">演出陣容與介紹</h3>
         <ul class="modal-performer-list" id="modal-performers"></ul>
@@ -513,8 +531,13 @@
         </div>
         <div class="modal-info-row">
           <span class="modal-info-label">演出場館</span>
-          <span>${venueFullText}</span>
+          <span class="modal-follow-row"><span>${venueFullText}</span>${followButton("venue", ev.venue?.id)}</span>
         </div>
+        ${ev.genre ? `
+        <div class="modal-info-row">
+          <span class="modal-info-label">演出風格</span>
+          <span class="modal-follow-row"><span>${escapeHtml(genreLabel)}</span>${followButton("genre", ev.genre)}</span>
+        </div>` : ""}
         <div class="modal-info-row">
           <span class="modal-info-label">資訊來源</span>
           <span>${
@@ -541,7 +564,10 @@
             <li class="modal-performer-item">
               <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
                 <strong>${escapeHtml(name)}</strong>
-                ${pGenre ? `<span class="tag" style="font-size:0.76rem;">${escapeHtml(pGenre)}</span>` : ""}
+                <span class="modal-follow-row">
+                  ${pGenre ? `<span class="tag" style="font-size:0.76rem;">${escapeHtml(pGenre)}</span>` : ""}
+                  ${typeof p === "object" ? followButton("performer", p?.id) : ""}
+                </span>
               </div>
               ${bio ? `<p class="muted" style="margin:0.35rem 0 0 0; font-size:0.86rem;">${escapeHtml(bio)}</p>` : ""}
               ${socialLinks.length ? `<div class="performer-social-links">${socialLinks.map((url, index) =>
@@ -569,9 +595,104 @@
         <a class="btn-primary" href="${escapeHtml(ticketUrl || "#")}" target="_blank" rel="noopener noreferrer">${escapeHtml(ticketBtnLabel)}</a>
       `;
 
+      document.getElementById("modal-follow-msg").textContent = "";
       modalEl.hidden = false;
       document.body.style.overflow = "hidden";
+      // 重新抓一次追蹤清單（可能在別的分頁改過），抓到後更新按鈕
+      loadMyFollows().then(refreshFollowButtons);
     }
+
+    // ---------- 在演出詳情直接追蹤表演者／場館／風格 ----------
+    // null：還沒抓到；false：沒登入；陣列：我的追蹤清單
+    let myFollows = null;
+
+    async function loadMyFollows() {
+      try {
+        const res = await fetch("/api/me/follows", { credentials: "same-origin", cache: "no-store" });
+        if (res.status === 401 || res.status === 403) myFollows = false;
+        else if (res.ok) myFollows = await res.json();
+      } catch {
+        // 網路錯誤時維持原狀
+      }
+    }
+
+    function findFollow(type, value) {
+      if (!Array.isArray(myFollows)) return null;
+      return myFollows.find(f => f.target_type === type && (
+        type === "performer" ? f.performer?.id === Number(value)
+          : type === "venue" ? f.venue?.id === Number(value)
+          : f.genre === value)) || null;
+    }
+
+    function followButton(type, value) {
+      if (value === undefined || value === null || value === "") return "";
+      return `<button type="button" class="follow-btn" data-follow-type="${type}" data-follow-value="${escapeHtml(String(value))}">＋ 追蹤</button>`;
+    }
+
+    function refreshFollowButtons() {
+      modalEl.querySelectorAll(".follow-btn").forEach(btn => {
+        const follow = findFollow(btn.dataset.followType, btn.dataset.followValue);
+        btn.classList.toggle("following", !!follow);
+        btn.textContent = follow ? "✓ 已追蹤" : "＋ 追蹤";
+        btn.title = follow ? "再按一次取消追蹤" : "追蹤後有新演出會通知你";
+      });
+    }
+
+    async function csrfHeader() {
+      const read = () => document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+      if (!read()) await fetch("/api/health?t=" + Date.now(), { credentials: "same-origin", cache: "no-store" }).catch(() => {});
+      const m = read();
+      return m ? { "X-XSRF-TOKEN": decodeURIComponent(m[1]) } : {};
+    }
+
+    async function toggleFollow(btn) {
+      const msgEl = document.getElementById("modal-follow-msg");
+      if (myFollows === null) await loadMyFollows();
+      if (myFollows === false) {
+        if (confirm("登入後才能追蹤，要前往登入嗎？")) location.href = "login.html?next=index";
+        return;
+      }
+      const type = btn.dataset.followType;
+      const value = btn.dataset.followValue;
+      const existing = findFollow(type, value);
+      btn.disabled = true;
+      try {
+        let res;
+        if (existing) {
+          res = await fetch(`/api/me/follows/${existing.id}`, {
+            method: "DELETE", credentials: "same-origin", headers: await csrfHeader()
+          });
+        } else {
+          const body = { target_type: type };
+          if (type === "performer") body.performer_id = Number(value);
+          else if (type === "venue") body.venue_id = Number(value);
+          else body.genre = value;
+          res = await fetch("/api/me/follows", {
+            method: "POST", credentials: "same-origin",
+            headers: { "Content-Type": "application/json", ...(await csrfHeader()) },
+            body: JSON.stringify(body)
+          });
+        }
+        if (!res.ok && res.status !== 409) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.message || data.error || `操作失敗（${res.status}）`);
+        }
+        await loadMyFollows();
+        refreshFollowButtons();
+        msgEl.className = "modal-follow-msg msg ok";
+        msgEl.textContent = existing ? "已取消追蹤。" : "已追蹤！之後有新演出會通知你，可以在「我的帳號」管理追蹤。";
+      } catch (err) {
+        msgEl.className = "modal-follow-msg msg error";
+        msgEl.textContent = err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    modalEl.addEventListener("click", event => {
+      const btn = event.target.closest(".follow-btn");
+      if (btn) toggleFollow(btn);
+    });
 
     function closeEventModal() {
       modalEl.hidden = true;
