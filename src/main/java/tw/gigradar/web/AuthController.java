@@ -77,12 +77,16 @@ public class AuthController {
     @Operation(summary = "重新寄送 Email 驗證信")
     public Map<String, Object> resendVerification(
             @org.springframework.security.core.annotation.AuthenticationPrincipal AppUserDetails me) {
-        String token = accounts.resendEmailVerification(me.getId());
-        emailVerification.sendVerification(accounts.get(me.getId()));
-        return Map.of(
-                "verification_requested", true,
-                "verification_token", token,
-                "message", "驗證連結已產生；正式環境請透過郵件寄送");
+        if (me == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "請先登入");
+        }
+        accounts.resendEmailVerification(me.getId());
+        // 驗證碼只能透過信件取得，不放在回應裡，否則不用收信也能自行完成驗證
+        if (!emailVerification.sendVerification(accounts.get(me.getId()))) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "驗證信寄送失敗，請稍後再試或聯絡平台管理者");
+        }
+        return Map.of("verification_requested", true, "message", "驗證信已寄出，請到信箱點擊驗證連結");
     }
 
     /** 驗證帳密，成功就把登入狀態存進 Session。 */

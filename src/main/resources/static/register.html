@@ -192,7 +192,7 @@
       const result = await postJsonWithCsrf("/api/auth/resend-verification", undefined);
       if (result.res.ok) {
         msg.className = "msg ok";
-        msg.textContent = "驗證連結已重新產生。正式環境請至 Email 信箱點擊驗證連結。";
+        msg.textContent = "驗證信已寄出，請到 Email 信箱點擊驗證連結（24 小時內有效）。";
       } else {
         msg.className = "msg error";
         msg.textContent = result.data.detail || "重新寄送失敗";

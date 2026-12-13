@@ -125,6 +125,28 @@ class AccountTest {
     }
 
     @Test
+    void resendVerificationNeverRevealsTheToken() throws Exception {
+        ResultActions r = mvc.perform(withJson(post("/api/auth/register"), Map.of(
+                "email", "verify-me@example.test", "password", "secret123", "display_name", "待驗證", "role", "venue")))
+                .andExpect(status().isCreated());
+        MockHttpSession session = (MockHttpSession) r.andReturn().getRequest().getSession(false);
+        assertThat(body(call(get("/api/me"), session)).get("email_verified").asBoolean()).isFalse();
+
+        // 測試環境沒有 SMTP：寄不出去要明確回報錯誤，而且回應裡不能有驗證碼
+        String response = call(post("/api/auth/resend-verification").with(csrf()), session)
+                .andExpect(status().isServiceUnavailable())
+                .andReturn().getResponse().getContentAsString();
+        String token = users.findByEmail("verify-me@example.test").orElseThrow().getEmailVerificationToken();
+        assertThat(token).isNotBlank();
+        assertThat(response).doesNotContain(token).doesNotContain("verification_token");
+
+        // 只有拿到信裡的連結才能完成驗證
+        mvc.perform(get("/api/auth/verify-email").param("token", "guess")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/auth/verify-email").param("token", token)).andExpect(status().isOk());
+        assertThat(body(call(get("/api/me"), session)).get("email_verified").asBoolean()).isTrue();
+    }
+
+    @Test
     void registerRejectsBadInput() throws Exception {
         JsonNode dup = body(mvc.perform(withJson(post("/api/auth/register"), Map.of(
                 "email", "audience@demo.tw", "password", "secret123", "display_name", "x", "role", "audience")))

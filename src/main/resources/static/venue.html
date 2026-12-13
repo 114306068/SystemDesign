@@ -248,6 +248,13 @@
           ${claimBadge(myVenue.claim_status)}
         </div>
         ${claimNotice(myVenue)}
+        <div class="email-verify-row" style="margin-top:0.75rem; display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap;">
+          <span><strong>帳號 Email：</strong>${currentUser.email_verified
+            ? "✅ 已驗證"
+            : `<span style="color:#b91c1c;">尚未驗證（${esc(currentUser.email || "")}，驗證後管理者才能核准）</span>`}</span>
+          ${currentUser.email_verified ? "" : '<button type="button" class="secondary" id="resend-verify-btn">重新寄送驗證信</button>'}
+          <span id="resend-verify-msg" class="msg" style="margin:0;"></span>
+        </div>
         <div class="tech-spec-row" style="margin-top:0.75rem; display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap;">
           <span><strong>場地技術規格表：</strong>${myVenue.tech_spec_name
             ? `已上傳（${esc(myVenue.tech_spec_name)}）`
@@ -259,6 +266,25 @@
           <span id="tech-spec-msg" class="msg" style="margin:0;"></span>
         </div>
       `;
+      const resendBtn = document.getElementById("resend-verify-btn");
+      if (resendBtn) {
+        resendBtn.addEventListener("click", async () => {
+          const verifyMsg = document.getElementById("resend-verify-msg");
+          resendBtn.disabled = true;
+          verifyMsg.className = "msg";
+          verifyMsg.textContent = "寄送中…";
+          try {
+            await api("/api/auth/resend-verification", { method: "POST" });
+            verifyMsg.className = "msg ok";
+            verifyMsg.textContent = "驗證信已寄出，請到信箱點擊連結（24 小時內有效）。";
+          } catch (err) {
+            verifyMsg.className = "msg error";
+            verifyMsg.textContent = err.message;
+          }
+          resendBtn.disabled = false;
+        });
+      }
+
       document.getElementById("tech-spec-input").addEventListener("change", async (event) => {
         const file = event.target.files[0];
         if (!file) return;

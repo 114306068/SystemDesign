@@ -24,9 +24,10 @@ public class EmailVerificationService {
         this.publicBaseUrl = publicBaseUrl;
     }
 
-    public void sendVerification(User user) {
+    /** 寄出驗證信；寄送失敗（例如沒設定 SMTP）回傳 false，只記錄紀錄不丟例外。 */
+    public boolean sendVerification(User user) {
         if (user.getEmailVerificationToken() == null) {
-            return;
+            return false;
         }
         String link = publicBaseUrl.replaceAll("/+$", "") +
                 "/register.html?verify=" + user.getEmailVerificationToken();
@@ -37,8 +38,10 @@ public class EmailVerificationService {
             message.setSubject("Gig Radar Email 驗證");
             message.setText("請在 24 小時內點擊以下連結完成 Email 驗證：\n" + link);
             mailSender.send(message);
+            return true;
         } catch (Exception e) {
             log.warn("Email verification mail could not be sent to {}: {}", user.getEmail(), e.getMessage());
+            return false;
         }
     }
 }
