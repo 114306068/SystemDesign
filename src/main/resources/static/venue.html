@@ -146,6 +146,7 @@
   </main>
 
   <script src="nav.js"></script>
+  <script src="chat.js"></script>
   <script>
     const statusEl = document.getElementById("status");
     const setupSection = document.getElementById("setup-venue-section");
@@ -399,19 +400,35 @@
           .map((a) => {
             const applicant = a.performer?.name || a.performer_name || a.performerName || a.applicant_name || a.applicantName || "主辦方";
             const st = String(a.status || "pending").toLowerCase();
+            const f = a.form;
+            const unread = Number(a.unread_messages || 0);
+            const details = f ? `
+                  <dl class="apply-details">
+                    <dt>演出名稱</dt><dd>${esc(f.event_title)}</dd>
+                    <dt>預估觀眾</dt><dd>${esc(f.expected_audience)} 人${f.performer_count ? `｜演出人數 ${esc(f.performer_count)} 人` : ""}</dd>
+                    ${f.load_in_time ? `<dt>希望進場</dt><dd>${esc(String(f.load_in_time).slice(0, 5))}</dd>` : ""}
+                    ${f.ticket_price != null ? `<dt>預計票價</dt><dd>NT$${Number(f.ticket_price).toLocaleString("zh-TW")}</dd>` : ""}
+                    ${f.tech_needs ? `<dt>技術需求</dt><dd>${esc(f.tech_needs)}</dd>` : ""}
+                    <dt>聯絡人</dt><dd>${esc(f.contact_name)}｜${esc(f.contact_phone)}</dd>
+                  </dl>` : "";
+            const statusLabel = { accepted: "已核准", rejected: "已婉拒", cancelled: "主辦方已取消" }[st] || st;
             return `
-              <li>
+              <li class="apply-item">
                 <span>
                   <strong>${esc(applicant)}</strong> 申請時段（${esc(a._slotDate)} ${esc(a._slotStart)}）<br>
-                  <span class="muted">${esc(a.message || "場地租借申請")}</span>
+                  ${a.message ? `<span class="muted">${esc(a.message)}</span>` : ""}
+                  ${details}
                 </span>
                 <div class="actions">
                   ${
                     st === "pending"
                       ? `<button type="button" onclick="decideRequest(${a.id}, 'accept')">核准租借</button>
                          <button type="button" class="secondary" onclick="decideRequest(${a.id}, 'reject')">婉拒</button>`
-                      : `<span class="badge ${st}">${st === "accepted" ? "已核准" : "已婉拒"}</span>`
+                      : `<span class="badge ${st === "accepted" ? "accepted" : "rejected"}">${statusLabel}</span>`
                   }
+                  <button type="button" class="secondary chat-btn" onclick="openMatchChat(${a.id}, { onClose: loadAll })">
+                    協商聊天${unread ? `<span class="unread-dot">${unread}</span>` : ""}
+                  </button>
                 </div>
               </li>`;
           })

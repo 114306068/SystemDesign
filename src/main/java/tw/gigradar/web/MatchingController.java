@@ -100,7 +100,7 @@ public class MatchingController {
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "3.3 申請空檔（表演者）")
     public MyRequestOut apply(@AuthenticationPrincipal AppUserDetails me, @PathVariable int slotId,
-                              @Valid @RequestBody(required = false) ApplyRequest req) {
+                              @Valid @RequestBody ApplyRequest req) {
         return matching.apply(me, slotId, req);
     }
 

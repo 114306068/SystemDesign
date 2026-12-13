@@ -3,6 +3,7 @@ package tw.gigradar.model;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import org.hibernate.annotations.CreationTimestamp;
 import tw.gigradar.model.enums.MatchStatus;
 
@@ -42,6 +43,32 @@ public class MatchRequest {
 
     private LocalDateTime decidedAt;
 
+    // ---- 申請表單（舊資料沒有這些欄位，都可為空）----
+    @Column(length = 100)
+    private String eventTitle;
+
+    private Integer expectedAudience;
+
+    private Integer performerCount;
+
+    private LocalTime loadInTime;
+
+    private Integer ticketPrice;
+
+    @Column(columnDefinition = "text")
+    private String techNeeds;
+
+    @Column(length = 50)
+    private String contactName;
+
+    @Column(length = 30)
+    private String contactPhone;
+
+    // ---- 協商聊天：雙方最後讀取時間，用來算未讀 ----
+    private LocalDateTime performerReadAt;
+
+    private LocalDateTime venueReadAt;
+
     protected MatchRequest() {}
 
     public MatchRequest(VenueSlot slot, Performer performer, String message) {
@@ -62,4 +89,30 @@ public class MatchRequest {
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getDecidedAt() { return decidedAt; }
     public void setDecidedAt(LocalDateTime decidedAt) { this.decidedAt = decidedAt; }
+
+    public String getEventTitle() { return eventTitle; }
+    public Integer getExpectedAudience() { return expectedAudience; }
+    public Integer getPerformerCount() { return performerCount; }
+    public LocalTime getLoadInTime() { return loadInTime; }
+    public Integer getTicketPrice() { return ticketPrice; }
+    public String getTechNeeds() { return techNeeds; }
+    public String getContactName() { return contactName; }
+    public String getContactPhone() { return contactPhone; }
+
+    public void fillForm(String eventTitle, Integer expectedAudience, Integer performerCount, LocalTime loadInTime,
+                         Integer ticketPrice, String techNeeds, String contactName, String contactPhone) {
+        this.eventTitle = eventTitle;
+        this.expectedAudience = expectedAudience;
+        this.performerCount = performerCount;
+        this.loadInTime = loadInTime;
+        this.ticketPrice = ticketPrice;
+        this.techNeeds = techNeeds;
+        this.contactName = contactName;
+        this.contactPhone = contactPhone;
+    }
+
+    public LocalDateTime getPerformerReadAt() { return performerReadAt; }
+    public void setPerformerReadAt(LocalDateTime performerReadAt) { this.performerReadAt = performerReadAt; }
+    public LocalDateTime getVenueReadAt() { return venueReadAt; }
+    public void setVenueReadAt(LocalDateTime venueReadAt) { this.venueReadAt = venueReadAt; }
 }

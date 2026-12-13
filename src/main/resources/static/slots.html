@@ -42,9 +42,43 @@
       </div>
       <ul class="list" id="my-apps"></ul>
     </div>
+
+    <!-- 申請空檔的表單 -->
+    <div class="chat-backdrop" id="apply-modal" hidden>
+      <form class="panel stack apply-form" id="apply-form" role="dialog" aria-modal="true" aria-labelledby="apply-title">
+        <h2 id="apply-title">申請場地空檔</h2>
+        <p class="muted" id="apply-slot-info"></p>
+        <label>演出名稱（必填）
+          <input name="event_title" maxlength="100" required placeholder="例如：霧島樂隊 冬季專場">
+        </label>
+        <div class="form-grid">
+          <label>預估觀眾人數（必填）<input type="number" name="expected_audience" min="1" required></label>
+          <label>演出人數 <input type="number" name="performer_count" min="1" max="200" placeholder="團員＋工作人員"></label>
+          <label>希望進場時間 <input type="time" name="load_in_time"></label>
+          <label>預計票價（NT$）<input type="number" name="ticket_price" min="0" step="50"></label>
+        </div>
+        <label>技術／器材需求
+          <textarea name="tech_needs" rows="3" maxlength="1000" placeholder="例如：鼓組、4 支麥克風、投影機、需要彩排時間"></textarea>
+        </label>
+        <div class="form-grid">
+          <label>聯絡人（必填）<input name="contact_name" maxlength="50" required></label>
+          <label>聯絡電話（必填）<input name="contact_phone" maxlength="30" required placeholder="0912-345-678"></label>
+        </div>
+        <label>給場地方的留言
+          <textarea name="message" rows="3" maxlength="500" placeholder="例如：樂團介紹、過往演出經驗、想討論的事項"></textarea>
+        </label>
+        <p class="muted">送出後可在下方「我的場地租借申請」用「協商聊天」與場地方討論細節。</p>
+        <p class="msg" id="apply-msg"></p>
+        <div class="actions">
+          <button type="submit">送出申請</button>
+          <button type="button" class="secondary" id="apply-cancel">取消</button>
+        </div>
+      </form>
+    </div>
   </main>
 
   <script src="nav.js"></script>
+  <script src="chat.js"></script>
   <script>
     const form = document.getElementById("search");
     const statusEl = document.getElementById("status");
@@ -182,7 +216,7 @@
             const deadline = s.apply_deadline || s.applyDeadline;
 
             return `
-              <li class="card">
+              <li class="card" data-slot-id="${s.id}" data-slot-label="${esc(`${venueName}｜${slotDate} ${startTime}–${endTime}`)}">
                 <div class="date">${esc(slotDate)} ${esc(startTime)}–${esc(endTime)}</div>
                 <h3>${esc(venueName)}</h3>
                 <p>場租 ${
@@ -246,39 +280,85 @@
           const venueName = a.venueName || a.venue_name || a.slot?.venue?.name || "場館";
           const slotDate = fmtDate(a.slotDate || a.slot_date || a.slot?.slot_date || a.slot?.slotDate);
           const startTime = String(a.startTime || a.start_time || a.slot?.start_time || a.slot?.startTime || "").slice(0, 5);
-          const note = a.message || a.note || "場地租借申請";
+          const note = a.message || a.note || "";
+          const title = a.form?.event_title || "場地租借申請";
           const st = String(a.status || "pending").toLowerCase();
-          const badgeClass = st === "accepted" || st === "approved" ? "accepted" : st === "rejected" ? "rejected" : "pending";
+          const badgeClass = st === "accepted" || st === "approved" ? "accepted" : st === "rejected" || st === "cancelled" ? "rejected" : "pending";
           const badgeLabel =
-            st === "accepted" || st === "approved" ? "已核准" : st === "rejected" ? "已婉拒" : "審核中";
+            st === "accepted" || st === "approved" ? "已核准" : st === "rejected" ? "已婉拒" : st === "cancelled" ? "已取消" : "審核中";
+          const unread = Number(a.unread_messages || 0);
 
           return `
             <li>
               <span>
                 <strong>${esc(venueName)}</strong>｜${esc(slotDate)} ${esc(startTime)}<br>
-                <span class="muted">${esc(note)}</span>
+                <span>${esc(title)}</span>${a.form ? `<span class="muted">｜預估 ${esc(a.form.expected_audience)} 人</span>` : ""}
+                ${note ? `<br><span class="muted">${esc(note)}</span>` : ""}
               </span>
-              <span class="badge ${badgeClass}">${badgeLabel}</span>
+              <span class="actions">
+                <span class="badge ${badgeClass}">${badgeLabel}</span>
+                <button type="button" class="secondary chat-btn" onclick="openMatchChat(${a.id}, { onClose: loadMyApplications })">
+                  協商聊天${unread ? `<span class="unread-dot">${unread}</span>` : ""}
+                </button>
+              </span>
             </li>
           `;
         })
         .join("");
     }
 
-    async function applySlot(slotId) {
-      const message = prompt("給場地方的留言（選填）：例如樂團介紹、預計人數");
-      if (message === null) return;
+    // ---------- 申請表單 ----------
+    let applyingSlotId = null;
+    const applyModal = document.getElementById("apply-modal");
+    const applyForm = document.getElementById("apply-form");
+
+    function applySlot(slotId) {
+      const card = document.querySelector(`[data-slot-id="${slotId}"]`);
+      applyingSlotId = slotId;
+      applyForm.reset();
+      if (me?.display_name && !applyForm.contact_name.value) applyForm.contact_name.value = me.display_name;
+      document.getElementById("apply-slot-info").textContent = card ? card.dataset.slotLabel : "";
+      document.getElementById("apply-msg").textContent = "";
+      applyModal.hidden = false;
+      applyForm.event_title.focus();
+    }
+
+    function closeApply() {
+      applyModal.hidden = true;
+      applyingSlotId = null;
+    }
+    document.getElementById("apply-cancel").addEventListener("click", closeApply);
+    applyModal.addEventListener("click", (e) => { if (e.target === applyModal) closeApply(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !applyModal.hidden) closeApply(); });
+
+    const numOrNull = (v) => (v === "" ? null : Number(v));
+    applyForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const f = applyForm;
+      const msg = document.getElementById("apply-msg");
       try {
-        await api(`/api/slots/${slotId}/requests`, {
+        await api(`/api/slots/${applyingSlotId}/requests`, {
           method: "POST",
-          body: { message }
+          body: {
+            event_title: f.event_title.value.trim(),
+            expected_audience: numOrNull(f.expected_audience.value),
+            performer_count: numOrNull(f.performer_count.value),
+            load_in_time: f.load_in_time.value || null,
+            ticket_price: numOrNull(f.ticket_price.value),
+            tech_needs: f.tech_needs.value.trim() || null,
+            contact_name: f.contact_name.value.trim(),
+            contact_phone: f.contact_phone.value.trim(),
+            message: f.message.value.trim() || null
+          }
         });
-        alert("已送出申請！可於下方「我的場地租借申請」查看審核進度。");
+        closeApply();
+        alert("已送出申請！可於下方「我的場地租借申請」查看進度，並用「協商聊天」與場地方討論。");
         await Promise.all([run(), loadMyApplications()]);
       } catch (err) {
-        alert("申請失敗：" + err.message);
+        msg.className = "msg error";
+        msg.textContent = err.message;
       }
-    }
+    });
 
     form.addEventListener("submit", (ev) => {
       ev.preventDefault();

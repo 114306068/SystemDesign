@@ -94,6 +94,11 @@ public class NotifyService {
         notifyUser(order.getUser(), "周邊訂單 #" + order.getId() + " 已完成現場取貨。");
     }
 
+    /** 給單一使用者的一般通知，例如租借協商有新訊息。 */
+    public void notifyUserMessage(User user, String message) {
+        notifyUser(user, message);
+    }
+
     private void notifyUser(User user, String message) {
         notifications.save(new Notification(user, message));
     }

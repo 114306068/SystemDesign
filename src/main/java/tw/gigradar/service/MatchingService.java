@@ -51,10 +51,12 @@ public class MatchingService {
     private final BillingService billing;
     private final Guard guard;
     private final VenueCalendarService venueCalendar;
+    private final MatchChatService chat;
 
     public MatchingService(VenueSlotRepository slots, MatchRequestRepository requests, EventRepository events,
                            TransactionRepository transactions, NotifyService notifyService, BillingService billing,
-                           Guard guard, VenueCalendarService venueCalendar) {
+                           Guard guard, VenueCalendarService venueCalendar, MatchChatService chat) {
+        this.chat = chat;
         this.slots = slots;
         this.venueCalendar = venueCalendar;
         this.requests = requests;
@@ -110,7 +112,9 @@ public class MatchingService {
     public List<MySlotOut> mySlots(AppUserDetails me) {
         guard.requireRole(me, UserRole.venue, "場地方");
         return slots.findByVenueOwnerIdOrderBySlotDateAscStartTimeAsc(me.getId()).stream()
-                .map(s -> MySlotOut.from(s, requests.findBySlotIdOrderByCreatedAtAscIdAsc(s.getId())))
+                .map(s -> MySlotOut.from(s, requests.findBySlotIdOrderByCreatedAtAscIdAsc(s.getId()).stream()
+                        .map(r -> MatchRequestOut.from(r, chat.unread(r, MatchMessage.Side.venue)))
+                        .toList()))
                 .toList();
     }
 
@@ -118,7 +122,8 @@ public class MatchingService {
     @Transactional(readOnly = true)
     public List<MatchRequestOut> slotRequests(AppUserDetails me, Integer slotId) {
         VenueSlot slot = mySlot(me, slotId);
-        return requests.findBySlotIdOrderByCreatedAtAscIdAsc(slot.getId()).stream().map(MatchRequestOut::from).toList();
+        return requests.findBySlotIdOrderByCreatedAtAscIdAsc(slot.getId()).stream()
+                .map(r -> MatchRequestOut.from(r, chat.unread(r, MatchMessage.Side.venue))).toList();
     }
 
     // ---------- 3.3 表演者：申請 / 取消 ----------
@@ -132,15 +137,18 @@ public class MatchingService {
             throw conflict("已經超過申請截止時間");
         }
         if (requests.existsBySlotIdAndPerformerId(slotId, performer.getId())) throw conflict("你已經申請過這個檔期了");
-        String message = req == null || req.message() == null || req.message().isBlank() ? null : req.message().strip();
-        return MyRequestOut.from(requests.save(new MatchRequest(slot, performer, message)), null);
+        MatchRequest r = new MatchRequest(slot, performer, blankToNull(req.message()));
+        r.fillForm(req.eventTitle().strip(), req.expectedAudience(), req.performerCount(), req.loadInTime(),
+                req.ticketPrice(), blankToNull(req.techNeeds()), req.contactName().strip(), req.contactPhone().strip());
+        return MyRequestOut.from(requests.save(r), null);
     }
 
     @Transactional(readOnly = true)
     public List<MyRequestOut> myRequests(AppUserDetails me) {
         Performer performer = guard.myPerformer(me);
         return requests.findByPerformerIdOrderByCreatedAtDescIdDesc(performer.getId()).stream()
-                .map(r -> MyRequestOut.from(r, transactions.findByMatchRequestId(r.getId()).orElse(null)))
+                .map(r -> MyRequestOut.from(r, transactions.findByMatchRequestId(r.getId()).orElse(null),
+                        chat.unread(r, MatchMessage.Side.performer)))
                 .toList();
     }
 
@@ -168,7 +176,7 @@ public class MatchingService {
         r.setFinalRent(share);
         r.setDecidedAt(LocalDateTime.now());
 
-        Event event = addToEvent(slot, r.getPerformer());
+        Event event = addToEvent(slot, r.getPerformer(), r.getEventTitle());
         if (requests.countBySlotIdAndStatus(slot.getId(), MatchStatus.accepted) >= slot.getMaxPerformers()) {
             slot.setStatus(SlotStatus.booked);
             rejectPending(slot); // 額滿了，其他人的申請自動婉拒
@@ -186,13 +194,14 @@ public class MatchingService {
     }
 
     /** 3.5 第一組確認時建立演出；共演檔期之後確認的團加進同一場。 */
-    private Event addToEvent(VenueSlot slot, Performer performer) {
+    private Event addToEvent(VenueSlot slot, Performer performer, String formTitle) {
         Event event = slot.getEvent();
         if (event == null) {
             if (events.existsByVenueIdAndEventDateAndStartTime(slot.getVenue().getId(), slot.getSlotDate(), slot.getStartTime())) {
                 throw conflict("這個場館在同一時段已經有其他演出");
             }
-            event = new Event(performer.getName() + " 現場演出", slot.getVenue(), slot.getSlotDate(),
+            String title = formTitle != null ? formTitle : performer.getName() + " 現場演出";
+            event = new Event(title, slot.getVenue(), slot.getSlotDate(),
                     slot.getStartTime(), EventSource.match);
             event.setGenre(performer.getGenre());
             event = events.save(event);
@@ -227,5 +236,9 @@ public class MatchingService {
 
     private VenueSlot findSlot(Integer slotId) {
         return slots.findById(slotId).orElseThrow(() -> notFound("找不到這個檔期"));
+    }
+
+    private static String blankToNull(String s) {
+        return s == null || s.isBlank() ? null : s.strip();
     }
 }

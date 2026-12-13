@@ -101,6 +101,14 @@ class ModulesTest {
         return call(who, post(url), body, expect);
     }
 
+    /** 申請空檔時填的表單。 */
+    private static Map<String, Object> applyForm(String title) {
+        Map<String, Object> form = new java.util.HashMap<>(Map.of(
+                "event_title", title, "expected_audience", 150, "performer_count", 4, "load_in_time", "16:00",
+                "ticket_price", 600, "tech_needs", "鼓組、4 支麥克風", "contact_name", "王小明", "contact_phone", "0912-345-678"));
+        return form;
+    }
+
     private static int idOf(JsonNode array, String field, String value) {
         for (JsonNode n : (Iterable<JsonNode>) array::elements) {
             if (n.at(field).asText().equals(value)) return n.get("id").asInt();
@@ -184,7 +192,7 @@ class ModulesTest {
         call(newBand, get("/api/me/performer"), null, status().isNotFound());
         // 還沒建立表演者資料就不能申請檔期
         int slotId = fetch(null, "/api/slots").get(0).get("id").asInt();
-        send(newBand, "/api/slots/" + slotId + "/requests", Map.of(), status().isForbidden());
+        send(newBand, "/api/slots/" + slotId + "/requests", applyForm("新樂團專場"), status().isForbidden());
 
         // 霧島已被 band@demo.tw 認領
         int kirishima = idOf(fetch(null, "/api/performers"), "/name", "霧島樂隊");
@@ -272,9 +280,11 @@ class ModulesTest {
         MockHttpSession folk = registerPerformer("folk@demo.tw");
         send(folk, "/api/me/performer", Map.of("name", "新民謠團", "genre", "folk"), status().isCreated());
 
-        int r1 = send(band, "/api/slots/" + slotId + "/requests", Map.of("message", "想共演"), status().isCreated()).get("id").asInt();
-        send(band, "/api/slots/" + slotId + "/requests", Map.of(), status().isConflict()); // 不能重複申請
-        int r2 = send(folk, "/api/slots/" + slotId + "/requests", Map.of(), status().isCreated()).get("id").asInt();
+        Map<String, Object> bandForm = applyForm("霧島共演夜");
+        bandForm.put("message", "想共演");
+        int r1 = send(band, "/api/slots/" + slotId + "/requests", bandForm, status().isCreated()).get("id").asInt();
+        send(band, "/api/slots/" + slotId + "/requests", applyForm("霧島共演夜"), status().isConflict()); // 不能重複申請
+        int r2 = send(folk, "/api/slots/" + slotId + "/requests", applyForm("民謠之夜"), status().isCreated()).get("id").asInt();
 
         JsonNode a1 = send(venue2, "/api/requests/" + r1 + "/accept", null, status().isOk());
         assertThat(a1.get("final_rent").asInt()).isEqualTo(4000); // 即期 8000 ÷ 2 組
@@ -298,7 +308,7 @@ class ModulesTest {
         send(venue, "/api/slots/" + othersSlot + "/close", null, status().isForbidden()); // 不是 venue 的檔期
         int ownSlot = fetch(venue, "/api/me/slots").get(0).at("/slot/id").asInt();
         send(venue, "/api/slots/" + ownSlot + "/close", null, status().isOk());
-        send(band, "/api/slots/" + ownSlot + "/requests", Map.of(), status().isConflict()); // 下架後不能申請
+        send(band, "/api/slots/" + ownSlot + "/requests", applyForm("下架測試"), status().isConflict()); // 下架後不能申請
     }
 
     @Test
@@ -763,5 +773,84 @@ class ModulesTest {
         // 取消整天不開放後就能上架
         call(venue, delete(base + "/blockouts/" + allDay.get("id").asInt()), null, status().isNoContent());
         send(venue, "/api/slots", slotOn(northShore, "2027-01-10", "19:00", "22:00"), status().isCreated());
+    }
+
+    // ---------- 申請表單與協商聊天 ----------
+
+    @Test
+    void organizerAppliesWithFormAndNegotiatesInChat() throws Exception {
+        int northShore = fetch(venue, "/api/venues/mine").get(0).get("id").asInt();
+        int slotId = send(venue, "/api/slots", slotOn(northShore, "2027-02-06", "19:00", "22:00"), status().isCreated())
+                .get("id").asInt();
+        String applyUrl = "/api/slots/" + slotId + "/requests";
+
+        // 表單必填與格式檢查
+        Map<String, Object> noTitle = applyForm("x");
+        noTitle.remove("event_title");
+        send(band, applyUrl, noTitle, status().isBadRequest());
+        Map<String, Object> badPhone = applyForm("霧島冬季專場");
+        badPhone.put("contact_phone", "call me");
+        send(band, applyUrl, badPhone, status().isBadRequest());
+
+        JsonNode mine = send(band, applyUrl, applyForm("霧島冬季專場"), status().isCreated());
+        int requestId = mine.get("id").asInt();
+        assertThat(mine.at("/form/expected_audience").asInt()).isEqualTo(150);
+
+        // 場地方看得到完整表單
+        JsonNode venueView = fetch(venue, "/api/slots/" + slotId + "/requests").get(0);
+        assertThat(venueView.at("/form/event_title").asText()).isEqualTo("霧島冬季專場");
+        assertThat(venueView.at("/form/contact_phone").asText()).isEqualTo("0912-345-678");
+        assertThat(venueView.at("/form/load_in_time").asText()).startsWith("16:00");
+
+        // 聊天：只有雙方看得到
+        String chatUrl = "/api/requests/" + requestId + "/messages";
+        call(audience, get(chatUrl), null, status().isForbidden());
+        call(venue2, get(chatUrl), null, status().isForbidden());
+        call(null, get(chatUrl), null, status().isUnauthorized());
+
+        JsonNode thread = fetch(band, chatUrl);
+        assertThat(thread.get("my_side").asText()).isEqualTo("performer");
+        assertThat(thread.get("can_send").asBoolean()).isTrue();
+        assertThat(thread.get("messages")).isEmpty();
+
+        long before = notifications.count();
+        send(band, chatUrl, Map.of("body", "請問可以提早到 15:00 進場嗎？"), status().isCreated());
+        send(band, chatUrl, Map.of("body", "另外需要一台 Bass 音箱"), status().isCreated());
+        send(band, chatUrl, Map.of("body", " "), status().isBadRequest());
+        assertThat(notifications.count()).isEqualTo(before + 1);   // 連續訊息只通知一次
+
+        JsonNode slotRequest = fetch(venue, "/api/me/slots").findValues("requests").stream()
+                .flatMap(a -> java.util.stream.StreamSupport.stream(a.spliterator(), false))
+                .filter(r -> r.get("id").asInt() == requestId).findFirst().orElseThrow();
+        assertThat(slotRequest.get("unread_messages").asLong()).isEqualTo(2);
+
+        JsonNode venueThread = fetch(venue, chatUrl);   // 讀取後標記為已讀
+        assertThat(venueThread.get("my_side").asText()).isEqualTo("venue");
+        assertThat(venueThread.get("messages").findValuesAsText("body")).containsExactly(
+                "請問可以提早到 15:00 進場嗎？", "另外需要一台 Bass 音箱");
+        assertThat(venueThread.at("/messages/0/mine").asBoolean()).isFalse();
+        assertThat(fetch(venue, "/api/slots/" + slotId + "/requests").get(0).get("unread_messages").asLong()).isZero();
+
+        send(venue, chatUrl, Map.of("body", "可以，15:00 進場沒問題"), status().isCreated());
+        JsonNode myRequest = fetch(band, "/api/me/requests").findParents("unread_messages").stream()
+                .filter(r -> r.get("id").asInt() == requestId).findFirst().orElseThrow();
+        assertThat(myRequest.get("unread_messages").asLong()).isEqualTo(1);
+
+        // 核准後用表單上的演出名稱建立演出，仍可以繼續聊
+        send(venue, "/api/requests/" + requestId + "/accept", null, status().isOk());
+        int eventId = fetch(venue, "/api/me/slots").findParents("event_id").stream()
+                .filter(n -> n.has("slot") && n.at("/slot/id").asInt() == slotId).findFirst().orElseThrow()
+                .get("event_id").asInt();
+        assertThat(fetch(null, "/api/events/" + eventId).get("title").asText()).isEqualTo("霧島冬季專場");
+        send(band, chatUrl, Map.of("body", "謝謝！"), status().isCreated());
+
+        // 婉拒後只能看、不能再傳
+        int slot2 = send(venue, "/api/slots", slotOn(northShore, "2027-02-07", "19:00", "22:00"), status().isCreated())
+                .get("id").asInt();
+        int rejected = send(band, "/api/slots/" + slot2 + "/requests", applyForm("第二場"), status().isCreated())
+                .get("id").asInt();
+        send(venue, "/api/requests/" + rejected + "/reject", null, status().isOk());
+        assertThat(fetch(band, "/api/requests/" + rejected + "/messages").get("can_send").asBoolean()).isFalse();
+        send(band, "/api/requests/" + rejected + "/messages", Map.of("body", "可以再考慮嗎"), status().isConflict());
     }
 }
