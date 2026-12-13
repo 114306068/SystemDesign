@@ -58,6 +58,45 @@
     <div id="manage-venue-section" hidden>
       <div class="panel" id="my-venue-card" style="margin-bottom: 1.25rem;"></div>
 
+      <!-- 場館行事曆：空檔、演出、不開放時段 -->
+      <div class="panel" id="calendar-panel" style="margin-bottom: 1.25rem;">
+        <div class="cal-head">
+          <h2 style="margin:0;">場館行事曆</h2>
+          <div class="cal-nav">
+            <button type="button" class="secondary" id="cal-prev" aria-label="上個月">←</button>
+            <strong id="cal-month"></strong>
+            <button type="button" class="secondary" id="cal-next" aria-label="下個月">→</button>
+            <button type="button" class="secondary" id="cal-today">本月</button>
+          </div>
+        </div>
+        <div class="cal-legend">
+          <span class="cal-chip open">可租借空檔</span>
+          <span class="cal-chip booked">已媒合</span>
+          <span class="cal-chip event">場館演出</span>
+          <span class="cal-chip blocked">不開放／包場</span>
+          <span class="muted">點日期可查看當天、發布空檔或標記不開放</span>
+        </div>
+        <div class="cal-grid" id="cal-grid"></div>
+        <p id="cal-msg" class="msg"></p>
+
+        <div id="cal-day" class="cal-day" hidden>
+          <h3 id="cal-day-title"></h3>
+          <ul class="list" id="cal-day-list"></ul>
+          <div class="cal-day-actions">
+            <button type="button" id="cal-new-slot">在這天發布可租借空檔</button>
+          </div>
+          <form id="blockout-form" class="cal-blockout-form">
+            <strong>標記不開放／私人包場</strong>
+            <label class="inline"><input type="checkbox" id="bo-all-day" checked> 整天</label>
+            <label>開始 <input type="time" id="bo-start" value="18:00" disabled></label>
+            <label>結束 <input type="time" id="bo-end" value="23:00" disabled></label>
+            <label>說明 <input id="bo-note" maxlength="100" placeholder="例如：私人包場、設備維修"></label>
+            <button type="submit" class="secondary">標記不開放</button>
+          </form>
+          <p id="cal-day-msg" class="msg"></p>
+        </div>
+      </div>
+
       <div class="panels">
         <!-- 左欄：收到的租借申請 + 已發布空檔 -->
         <div>
@@ -303,6 +342,8 @@
         }
       });
 
+      await loadCalendar();
+
       // 還沒通過審核：鎖住發布空檔的表單（後端同樣會擋）
       const approved = myVenue.claim_status === "approved";
       const slotForm = document.getElementById("slot-form");
@@ -390,6 +431,170 @@
         msg.textContent = err.message;
       }
     }
+
+    // ---------- 場館行事曆 ----------
+    const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
+    const pad2 = (n) => String(n).padStart(2, "0");
+    const ymd = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    const hm = (t) => (t ? String(t).slice(0, 5) : "");
+    const todayStr = ymd(new Date());
+    let calMonth = todayStr.slice(0, 7);
+    let calData = null;
+    let calSelected = null;
+
+    function shiftMonth(ym, delta) {
+      const [y, m] = ym.split("-").map(Number);
+      const d = new Date(y, m - 1 + delta, 1);
+      return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
+    }
+
+    async function loadCalendar() {
+      if (!myVenue) return;
+      const msg = document.getElementById("cal-msg");
+      try {
+        calData = await api(`/api/me/venues/${myVenue.id}/calendar?month=${calMonth}`);
+        msg.textContent = "";
+      } catch (err) {
+        calData = { slots: [], events: [], blockouts: [] };
+        msg.className = "msg error";
+        msg.textContent = err.message;
+      }
+      renderCalendar();
+      if (calSelected && calSelected.startsWith(calMonth)) renderDay(calSelected);
+      else document.getElementById("cal-day").hidden = true;
+    }
+
+    /** 某天的所有項目，依時間排序（整天的排最前面）。 */
+    function dayItems(date) {
+      const items = [];
+      for (const b of calData.blockouts.filter((x) => x.date === date)) {
+        items.push({ kind: "blocked", sort: hm(b.start_time) || "00:00", data: b,
+          label: (b.start_time ? `${hm(b.start_time)}–${hm(b.end_time)}` : "整天") + " 不開放" + (b.note ? `：${b.note}` : "") });
+      }
+      for (const s of calData.slots.filter((x) => x.date === date && x.status !== "closed")) {
+        const who = s.accepted_performers.length ? `：${s.accepted_performers.join("、")}` : "";
+        items.push({ kind: s.status === "booked" ? "booked" : "open", sort: hm(s.start_time), data: s,
+          label: `${hm(s.start_time)}–${hm(s.end_time)} ${s.status === "booked" ? "已媒合" + who : "可租借空檔"}` });
+      }
+      for (const e of calData.events.filter((x) => x.date === date)) {
+        items.push({ kind: "event", sort: hm(e.start_time) || "00:00", data: e,
+          label: `${e.start_time ? hm(e.start_time) + " " : ""}${e.title}` });
+      }
+      return items.sort((a, b) => a.sort.localeCompare(b.sort));
+    }
+
+    function renderCalendar() {
+      document.getElementById("cal-month").textContent = calMonth.replace("-", " 年 ") + " 月";
+      const [y, m] = calMonth.split("-").map(Number);
+      const first = new Date(y, m - 1, 1);
+      const days = new Date(y, m, 0).getDate();
+      let html = WEEKDAYS.map((w) => `<div class="cal-weekday">${w}</div>`).join("");
+      for (let i = 0; i < first.getDay(); i++) html += '<div class="cal-cell empty"></div>';
+      for (let d = 1; d <= days; d++) {
+        const date = `${calMonth}-${pad2(d)}`;
+        const items = dayItems(date);
+        const shown = items.slice(0, 3);
+        const cls = ["cal-cell", date < todayStr ? "past" : "", date === todayStr ? "today" : "",
+          date === calSelected ? "selected" : ""].join(" ");
+        html += `<button type="button" class="${cls}" data-date="${date}" aria-label="${date}，${items.length} 個項目">
+          <span class="cal-date">${d}</span>
+          ${shown.map((it) => `<span class="cal-chip ${it.kind}" title="${esc(it.label)}">${esc(it.label)}</span>`).join("")}
+          ${items.length > 3 ? `<span class="cal-more">還有 ${items.length - 3} 項</span>` : ""}
+        </button>`;
+      }
+      const grid = document.getElementById("cal-grid");
+      grid.innerHTML = html;
+      grid.querySelectorAll(".cal-cell[data-date]").forEach((cell) =>
+        cell.addEventListener("click", () => { calSelected = cell.dataset.date; renderCalendar(); renderDay(calSelected); }));
+    }
+
+    function renderDay(date) {
+      const panel = document.getElementById("cal-day");
+      panel.hidden = false;
+      const d = new Date(date + "T00:00:00");
+      document.getElementById("cal-day-title").textContent = `${date}（${WEEKDAYS[d.getDay()]}）`;
+      const items = dayItems(date);
+      document.getElementById("cal-day-list").innerHTML = items.length ? items.map((it) => {
+        let action = "";
+        if (it.kind === "blocked" && date >= todayStr) {
+          action = `<button type="button" class="secondary" onclick="removeBlockout(${it.data.id})">取消不開放</button>`;
+        } else if (it.kind === "open" && date >= todayStr) {
+          action = `<button type="button" class="secondary" onclick="closeSlot(${it.data.id})">下架空檔</button>`;
+        }
+        const extra = it.kind === "open" && it.data.pending_requests
+          ? `<br><span class="muted">${it.data.pending_requests} 筆申請等待審核</span>` : "";
+        const perf = it.kind === "event" && it.data.performers.length
+          ? `<br><span class="muted">演出陣容：${esc(it.data.performers.join("、"))}</span>` : "";
+        return `<li><span><span class="cal-chip ${it.kind}">${{ open: "空檔", booked: "已媒合", event: "演出", blocked: "不開放" }[it.kind]}</span>
+          ${esc(it.label)}${extra}${perf}</span>${action}</li>`;
+      }).join("") : '<li class="empty">這天還沒有任何安排</li>';
+
+      const past = date < todayStr;
+      const approved = myVenue.claim_status === "approved";
+      const newSlotBtn = document.getElementById("cal-new-slot");
+      newSlotBtn.disabled = past || !approved;
+      newSlotBtn.title = past ? "不能早於今天" : (!approved ? "場館通過審核後才能發布空檔" : "");
+      document.getElementById("blockout-form").hidden = past;
+      document.getElementById("cal-day-msg").textContent = "";
+    }
+
+    function setDayMsg(ok, text) {
+      const el = document.getElementById("cal-day-msg");
+      el.className = ok ? "msg ok" : "msg error";
+      el.textContent = text;
+    }
+
+    async function removeBlockout(id) {
+      try {
+        await api(`/api/me/venues/${myVenue.id}/blockouts/${id}`, { method: "DELETE" });
+        await loadCalendar();
+        setDayMsg(true, "已取消不開放時段");
+      } catch (err) { setDayMsg(false, err.message); }
+    }
+
+    async function closeSlot(id) {
+      if (!confirm("確定要下架這個空檔嗎？還在等待的申請會一併婉拒。")) return;
+      try {
+        await api(`/api/slots/${id}/close`, { method: "POST" });
+        await loadAll();
+        setDayMsg(true, "已下架空檔");
+      } catch (err) { setDayMsg(false, err.message); }
+    }
+
+    document.getElementById("cal-prev").addEventListener("click", () => { calMonth = shiftMonth(calMonth, -1); loadCalendar(); });
+    document.getElementById("cal-next").addEventListener("click", () => { calMonth = shiftMonth(calMonth, 1); loadCalendar(); });
+    document.getElementById("cal-today").addEventListener("click", () => { calMonth = todayStr.slice(0, 7); loadCalendar(); });
+
+    document.getElementById("bo-all-day").addEventListener("change", (e) => {
+      document.getElementById("bo-start").disabled = e.target.checked;
+      document.getElementById("bo-end").disabled = e.target.checked;
+    });
+
+    document.getElementById("cal-new-slot").addEventListener("click", () => {
+      document.getElementById("slot-date").value = calSelected;
+      const form = document.getElementById("slot-form");
+      form.scrollIntoView({ behavior: "smooth", block: "center" });
+      document.getElementById("slot-start").focus({ preventScroll: true });
+    });
+
+    document.getElementById("blockout-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const allDay = document.getElementById("bo-all-day").checked;
+      try {
+        await api(`/api/me/venues/${myVenue.id}/blockouts`, {
+          method: "POST",
+          body: {
+            date: calSelected,
+            start_time: allDay ? null : document.getElementById("bo-start").value,
+            end_time: allDay ? null : document.getElementById("bo-end").value,
+            note: document.getElementById("bo-note").value.trim() || null
+          }
+        });
+        document.getElementById("bo-note").value = "";
+        await loadCalendar();
+        setDayMsg(true, "已標記為不開放");
+      } catch (err) { setDayMsg(false, err.message); }
+    });
 
     document.getElementById("venue-create-form").addEventListener("submit", async (e) => {
       e.preventDefault();

@@ -12,4 +12,9 @@ public interface VenueSlotRepository extends JpaRepository<VenueSlot, Integer>, 
     List<VenueSlot> findByVenueOwnerIdOrderBySlotDateAscStartTimeAsc(Integer ownerUserId);
 
     boolean existsByVenueIdAndSlotDateAndStartTime(Integer venueId, LocalDate slotDate, LocalTime startTime);
+
+    List<VenueSlot> findByVenueIdAndSlotDateBetweenOrderBySlotDateAscStartTimeAsc(
+            Integer venueId, LocalDate from, LocalDate to);
+
+    List<VenueSlot> findByVenueIdAndSlotDate(Integer venueId, LocalDate slotDate);
 }

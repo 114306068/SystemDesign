@@ -50,11 +50,13 @@ public class MatchingService {
     private final NotifyService notifyService;
     private final BillingService billing;
     private final Guard guard;
+    private final VenueCalendarService venueCalendar;
 
     public MatchingService(VenueSlotRepository slots, MatchRequestRepository requests, EventRepository events,
                            TransactionRepository transactions, NotifyService notifyService, BillingService billing,
-                           Guard guard) {
+                           Guard guard, VenueCalendarService venueCalendar) {
         this.slots = slots;
+        this.venueCalendar = venueCalendar;
         this.requests = requests;
         this.events = events;
         this.transactions = transactions;
@@ -86,6 +88,7 @@ public class MatchingService {
         if (slots.existsByVenueIdAndSlotDateAndStartTime(venue.getId(), req.slotDate(), req.startTime())) {
             throw conflict("這個時段已經上架過了");
         }
+        venueCalendar.requireSlotFree(venue, req.slotDate(), req.startTime(), req.endTime());
         VenueSlot slot = new VenueSlot(venue, req.slotDate(), req.startTime(), req.endTime(), req.rent());
         slot.setLastMinuteRent(req.lastMinuteRent());
         slot.setApplyDeadline(req.applyDeadline());

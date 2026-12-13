@@ -13,6 +13,9 @@ import tw.gigradar.model.Event;
 public interface EventRepository extends JpaRepository<Event, Integer>, JpaSpecificationExecutor<Event> {
     List<Event> findByVenueIdAndEventDate(Integer venueId, LocalDate eventDate);
 
+    List<Event> findByVenueIdAndEventDateBetweenOrderByEventDateAscStartTimeAsc(
+            Integer venueId, LocalDate from, LocalDate to);
+
     /** 管理者後台搜尋：演出名稱或表演者名稱（pattern 已轉小寫、含 %），可選擇是否包含已隱藏的演出。 */
     @org.springframework.data.jpa.repository.Query(
             value = "select distinct e from Event e left join e.performers p"

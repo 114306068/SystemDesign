@@ -709,4 +709,59 @@ class ModulesTest {
 
         send(newVenue, "/api/slots", slot, status().isCreated());
     }
+
+    // ---------- 場館行事曆 ----------
+
+    private Map<String, Object> slotOn(int venueId, String date, String start, String end) {
+        return Map.of("venue_id", venueId, "slot_date", date, "start_time", start, "end_time", end,
+                "rent", 20000, "allow_co_performance", false, "max_performers", 1);
+    }
+
+    @Test
+    void venueCalendarShowsScheduleAndBlocksConflicts() throws Exception {
+        int northShore = fetch(venue, "/api/venues/mine").get(0).get("id").asInt();
+        String base = "/api/me/venues/" + northShore;
+
+        // 整天不開放 → 那天不能上架空檔
+        JsonNode allDay = send(venue, base + "/blockouts", Map.of("date", "2027-01-10", "note", "私人包場"),
+                status().isCreated());
+        JsonNode blocked = send(venue, "/api/slots", slotOn(northShore, "2027-01-10", "19:00", "22:00"),
+                status().isConflict());
+        assertThat(blocked.get("detail").asText()).contains("不開放").contains("私人包場");
+
+        // 空檔時間重疊 → 409；不重疊 → 可以
+        send(venue, "/api/slots", slotOn(northShore, "2027-01-11", "19:00", "22:00"), status().isCreated());
+        send(venue, "/api/slots", slotOn(northShore, "2027-01-11", "20:00", "23:00"), status().isConflict());
+        send(venue, "/api/slots", slotOn(northShore, "2027-01-11", "14:00", "17:00"), status().isCreated());
+
+        // 不開放時段不能壓到已上架的空檔；只填一個時間也不行
+        send(venue, base + "/blockouts", Map.of("date", "2027-01-11", "start_time", "18:00", "end_time", "20:00"),
+                status().isConflict());
+        send(venue, base + "/blockouts", Map.of("date", "2027-01-11", "start_time", "08:00"), status().isBadRequest());
+        send(venue, base + "/blockouts", Map.of("date", "2027-01-11", "start_time", "08:00", "end_time", "12:00"),
+                status().isCreated());
+
+        // 場館已有演出（20:00 開演，視為佔用 3 小時）→ 21:00 的空檔衝突，23:00 之後可以
+        crawlOneEvent(crawlSources.save(new CrawlSource("行事曆測試爬蟲", "test", 0)), "行事曆測試演出", "20:00", List.of());
+        JsonNode eventClash = send(venue, "/api/slots", slotOn(northShore, "2027-01-15", "21:00", "23:30"),
+                status().isConflict());
+        assertThat(eventClash.get("detail").asText()).contains("行事曆測試演出");
+        send(venue, "/api/slots", slotOn(northShore, "2027-01-15", "16:00", "19:30"), status().isCreated());
+
+        JsonNode cal = fetch(venue, base + "/calendar?month=2027-01");
+        assertThat(cal.get("month").asText()).isEqualTo("2027-01");
+        assertThat(cal.get("slots").findValuesAsText("date")).containsExactly("2027-01-11", "2027-01-11", "2027-01-15");
+        assertThat(cal.get("blockouts").findValuesAsText("date")).containsExactly("2027-01-10", "2027-01-11");
+        assertThat(cal.get("events").findValuesAsText("title")).contains("行事曆測試演出");
+        assertThat(fetch(venue, base + "/calendar?month=2027-02").get("slots")).isEmpty();
+        call(venue, get(base + "/calendar").param("month", "2027/01"), null, status().isBadRequest());
+
+        // 別人的場館看不到、也不能改
+        call(venue2, get(base + "/calendar"), null, status().isForbidden());
+        call(venue2, delete(base + "/blockouts/" + allDay.get("id").asInt()), null, status().isForbidden());
+
+        // 取消整天不開放後就能上架
+        call(venue, delete(base + "/blockouts/" + allDay.get("id").asInt()), null, status().isNoContent());
+        send(venue, "/api/slots", slotOn(northShore, "2027-01-10", "19:00", "22:00"), status().isCreated());
+    }
 }

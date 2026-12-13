@@ -40,6 +40,16 @@ public class Guard {
                 .orElseThrow(() -> forbidden("請先到「表演者後台」建立或認領你的表演者資料"));
     }
 
+    /** 登入者管理的場館（不論審核狀態），例如查看行事曆、標記不開放日。 */
+    public Venue myOwnedVenue(AppUserDetails me, Integer venueId) {
+        requireRole(me, UserRole.venue, "場地方");
+        Venue venue = venues.findById(venueId).orElseThrow(() -> notFound("找不到這個場館"));
+        if (!isOwner(me, venue)) {
+            throw forbidden("這不是你管理的場館");
+        }
+        return venue;
+    }
+
     /** 登入者管理、而且已通過審核的場館。 */
     public Venue myApprovedVenue(AppUserDetails me, Integer venueId) {
         requireRole(me, UserRole.venue, "場地方");
