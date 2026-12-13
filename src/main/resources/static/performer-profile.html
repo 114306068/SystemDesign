@@ -17,10 +17,18 @@
 
     <section id="profile-panel" class="panel" hidden>
       <h2>主辦方資料</h2>
-      <p class="muted">這些資訊會用在表演者頁面，讓觀眾認識你並找到社群。</p>
+      <p class="muted">這些資訊會顯示在你的公開個人頁，讓觀眾認識你並找到社群。
+        <a id="public-page-link" href="#" target="_blank" rel="noopener">查看我的公開個人頁 ↗</a></p>
       <form id="profile-form" class="stack">
         <label>表演者名稱
           <input id="profile-name" maxlength="150" required>
+        </label>
+        <label>身分類型（顯示在公開個人頁）
+          <select id="profile-type">
+            <option value="band">樂團</option>
+            <option value="solo">個人表演者</option>
+            <option value="organizer">主辦單位</option>
+          </select>
         </label>
         <label>音樂風格
           <input id="profile-genre" maxlength="50" placeholder="例如：indie、rock">
@@ -104,6 +112,8 @@
     function showPerformer(performer) {
       $("profile-name").value = performer.name || "";
       $("profile-genre").value = performer.genre || "";
+      $("profile-type").value = performer.profile_type || "band";
+      $("public-page-link").href = `artist.html?id=${performer.id}`;
       $("profile-bio").value = performer.bio || "";
       $("social-links-list").replaceChildren();
       const links = performer.social_links?.length
@@ -174,6 +184,7 @@
       const body = {
         name: $("profile-name").value.trim(),
         genre: $("profile-genre").value.trim() || null,
+        profile_type: $("profile-type").value,
         bio: $("profile-bio").value.trim() || null,
         social_links: [...$("social-links-list").querySelectorAll('input[name="social_link"]')]
           .map(input => input.value.trim()).filter(Boolean)

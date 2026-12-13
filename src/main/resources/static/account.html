@@ -222,7 +222,7 @@
     $('follow-form').target_type.addEventListener('change', fillTargets);
 
     function followLabel(f) {
-      if (f.target_type === 'performer') return `🎸 ${esc(f.performer.name)}`;
+      if (f.target_type === 'performer') return `🎸 <a href="artist.html?id=${f.performer.id}">${esc(f.performer.name)}</a>`;
       if (f.target_type === 'venue') return `🏠 ${esc(f.venue.name)}`;
       return `🎵 風格：${esc(f.genre)}`;
     }

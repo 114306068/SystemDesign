@@ -42,5 +42,12 @@ public interface EventRepository extends JpaRepository<Event, Integer>, JpaSpeci
             order by e.eventDate, e.startTime""")
     List<Event> findUpcomingByPerformer(@Param("performerId") Integer performerId, @Param("from") LocalDate from);
 
+    @Query("""
+            select e from Event e join e.performers p
+            where p.id = :performerId and e.eventDate < :before
+            order by e.eventDate desc, e.startTime desc""")
+    List<Event> findPastByPerformer(@Param("performerId") Integer performerId, @Param("before") LocalDate before,
+                                    org.springframework.data.domain.Pageable page);
+
     boolean existsByVenueIdAndEventDateAndStartTime(Integer venueId, LocalDate eventDate, LocalTime startTime);
 }

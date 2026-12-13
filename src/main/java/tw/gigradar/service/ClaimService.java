@@ -97,6 +97,7 @@ public class ClaimService {
         performer.setName(name);
         performer.setGenre(req.genre() == null || req.genre().isBlank() ? null : req.genre().strip());
         performer.setBio(req.bio() == null || req.bio().isBlank() ? null : req.bio().strip());
+        if (req.profileType() != null) performer.setProfileType(req.profileType());
         List<String> links = req.socialLinks().stream().map(String::strip).filter(link -> !link.isEmpty()).toList();
         performer.getSocialLinks().clear();
         performer.getSocialLinks().addAll(links);

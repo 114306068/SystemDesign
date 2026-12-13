@@ -262,11 +262,11 @@
   };
 
   const ALLOWED_PAGES = {
-    guest: ["login.html", "register.html", "merch.html"],
-    audience: ["index.html", "merch.html", "account.html"],
-    performer: ["performer.html", "performer-profile.html", "slots.html"],
-    venue: ["venue.html"],
-    admin: ["admin.html", "performer.html", "slots.html", "venue.html", "index.html", "merch.html", "account.html"]
+    guest: ["login.html", "register.html", "merch.html", "artist.html"],
+    audience: ["index.html", "merch.html", "account.html", "artist.html"],
+    performer: ["performer.html", "performer-profile.html", "slots.html", "artist.html"],
+    venue: ["venue.html", "artist.html"],
+    admin: ["admin.html", "performer.html", "slots.html", "venue.html", "index.html", "merch.html", "account.html", "artist.html"]
   };
 
   // 頁面分流：未登入只能在 login.html / register.html；已登入若停留在非該角色頁面則自動導向專屬首頁
@@ -279,12 +279,14 @@
   // 各角色專屬上方橫欄選單
   const menus = {
     guest: [
+      { href: "artist.html", label: "樂團與主辦方" },
       { href: "merch.html", label: "周邊預購" },
       { href: "login.html", label: "登入" },
       { href: "register.html", label: "註冊" }
     ],
     audience: [
       { href: "index.html", label: "演出資訊" },
+      { href: "artist.html", label: "樂團與主辦方" },
       { href: "merch.html", label: "周邊預購" },
       { href: "account.html", label: "我的帳號" }
     ],

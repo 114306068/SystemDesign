@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>表演者｜Gig Radar</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Gig Radar <span>演出雷達</span></h1>
+    <nav>
+      <a href="index.html">演出查詢</a>
+      <a href="artist.html" class="active">表演者</a>
+      <a href="merch.html">周邊預購</a>
+    </nav>
+  </header>
+
+  <main>
+    <!-- 目錄：所有樂團、表演者、主辦單位 -->
+    <section id="directory" hidden>
+      <div class="artist-dir-head">
+        <div>
+          <h2 style="margin:0;">樂團與主辦方</h2>
+          <p class="muted" style="margin:.25rem 0 0;">翻閱表演者、樂團與主辦單位的個人頁，看看他們接下來在哪裡演出。</p>
+        </div>
+        <form id="dir-filter" class="artist-dir-filter" role="search">
+          <input name="q" type="search" placeholder="搜尋名稱" aria-label="搜尋名稱">
+          <select name="type" aria-label="身分類型">
+            <option value="">全部身分</option>
+            <option value="band">樂團</option>
+            <option value="solo">個人表演者</option>
+            <option value="organizer">主辦單位</option>
+          </select>
+          <select name="genre" aria-label="風格"><option value="">全部風格</option></select>
+        </form>
+      </div>
+      <p id="dir-count" class="muted"></p>
+      <ul id="dir-list" class="artist-grid"></ul>
+    </section>
+
+    <!-- 個人頁 -->
+    <section id="profile" hidden>
+      <p><a href="artist.html">← 所有樂團與主辦方</a></p>
+      <div class="panel artist-hero">
+        <div class="artist-avatar" id="p-avatar" aria-hidden="true"></div>
+        <div class="artist-hero-body">
+          <div class="artist-badges" id="p-badges"></div>
+          <h2 id="p-name" style="margin:.2rem 0;"></h2>
+          <p class="muted" id="p-stats" style="margin:0;"></p>
+          <div id="p-links" class="artist-links"></div>
+        </div>
+        <div class="artist-hero-actions">
+          <button type="button" id="p-follow" hidden>追蹤</button>
+          <p class="msg" id="p-follow-msg"></p>
+        </div>
+      </div>
+
+      <div class="panel" id="p-bio-panel" hidden>
+        <h3 style="margin-top:0;">關於</h3>
+        <p id="p-bio" class="artist-bio"></p>
+      </div>
+
+      <div class="panels">
+        <div class="panel">
+          <h3 style="margin-top:0;">即將演出</h3>
+          <ul class="list" id="p-upcoming"></ul>
+        </div>
+        <div class="panel">
+          <h3 style="margin-top:0;">過去演出</h3>
+          <ul class="list" id="p-past"></ul>
+        </div>
+      </div>
+
+      <div class="panel" id="p-merch-panel" hidden>
+        <h3 style="margin-top:0;">周邊商品</h3>
+        <ul class="artist-merch" id="p-merch"></ul>
+        <p><a href="merch.html">前往周邊預購 →</a></p>
+      </div>
+    </section>
+
+    <p id="status" class="muted">載入中…</p>
+  </main>
+
+  <script src="nav.js"></script>
+  <script>
+    // 這頁不載入 app.js（它會在導覽列多加一個「登入」），只放用得到的小工具
+    function csrfToken() {
+      const m = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+      return m ? decodeURIComponent(m[1]) : null;
+    }
+    async function api(path, { method = "GET", body } = {}) {
+      if (method !== "GET" && !csrfToken()) await fetch("/api/health", { credentials: "same-origin" }).catch(() => {});
+      const headers = {};
+      if (body !== undefined) headers["Content-Type"] = "application/json";
+      if (method !== "GET" && csrfToken()) headers["X-XSRF-TOKEN"] = csrfToken();
+      const res = await fetch(path, { method, headers, credentials: "same-origin",
+        body: body === undefined ? undefined : JSON.stringify(body) });
+      if (res.status === 204) return null;
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        const err = new Error(data?.detail || `錯誤 ${res.status}`);
+        err.status = res.status;
+        throw err;
+      }
+      return data;
+    }
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+    const WEEK = "日一二三四五六";
+    function fmtDate(iso) {
+      const d = new Date(iso + "T00:00:00");
+      return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}（${WEEK[d.getDay()]}）`;
+    }
+    const money = (n) => Number(n).toLocaleString("zh-TW");
+    const meReady = fetch("/api/me", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+
+    const TYPE_LABELS = { band: "樂團", solo: "個人表演者", organizer: "主辦單位" };
+    const GENRE_LABELS = {
+      indie: "獨立 Indie", rock: "搖滾／龐克 Rock", folk: "民謠／創作 Folk", pop: "流行／R&B Pop",
+      jazz: "爵士／藍調 Jazz", electronic: "電子／嘻哈 Electronic", standup: "單口喜劇 Stand-up",
+      manzai: "漫才 Manzai", improv: "即興劇 Improv", other: "綜合／其他"
+    };
+    const genreLabel = (g) => GENRE_LABELS[g] || g || "";
+    const typeLabel = (t) => TYPE_LABELS[t] || "表演者";
+    const statusEl = document.getElementById("status");
+    const performerId = Number(new URLSearchParams(location.search).get("id")) || null;
+
+    function hostOf(url, i) {
+      try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return `連結 ${i + 1}`; }
+    }
+
+    function initials(name) {
+      return String(name || "?").trim().slice(0, 2).toUpperCase();
+    }
+
+    // ---------- 目錄 ----------
+    let allPerformers = [];
+
+    function renderDirectory() {
+      const f = document.getElementById("dir-filter");
+      const q = f.q.value.trim().toLowerCase();
+      const list = allPerformers.filter((p) =>
+        (!q || p.name.toLowerCase().includes(q)) &&
+        (!f.type.value || (p.profile_type || "band") === f.type.value || (f.type.value === "band" && !p.profile_type)) &&
+        (!f.genre.value || p.genre === f.genre.value));
+      document.getElementById("dir-count").textContent = `共 ${list.length} 位`;
+      document.getElementById("dir-list").innerHTML = list.length ? list.map((p) => `
+        <li>
+          <a class="artist-card" href="artist.html?id=${p.id}">
+            <span class="artist-avatar small" aria-hidden="true">${esc(initials(p.name))}</span>
+            <span class="artist-card-body">
+              <strong>${esc(p.name)}</strong>
+              <span class="muted">${esc(p.profile_type ? typeLabel(p.profile_type) : "表演者")}${p.genre ? "・" + esc(genreLabel(p.genre)) : ""}</span>
+              ${p.bio ? `<span class="artist-card-bio">${esc(p.bio)}</span>` : ""}
+            </span>
+          </a>
+        </li>`).join("") : '<li class="empty">沒有符合的表演者</li>';
+    }
+
+    async function loadDirectory() {
+      document.title = "樂團與主辦方｜Gig Radar";
+      allPerformers = await api("/api/performers");
+      const genres = [...new Set(allPerformers.map((p) => p.genre).filter(Boolean))].sort();
+      const sel = document.getElementById("dir-filter").genre;
+      genres.forEach((g) => sel.add(new Option(genreLabel(g), g)));
+      document.getElementById("directory").hidden = false;
+      statusEl.hidden = true;
+      renderDirectory();
+      document.getElementById("dir-filter").addEventListener("input", renderDirectory);
+      document.getElementById("dir-filter").addEventListener("submit", (e) => e.preventDefault());
+    }
+
+    // ---------- 個人頁 ----------
+    function eventItem(e) {
+      const time = e.start_time ? String(e.start_time).slice(0, 5) : "";
+      const others = (e.performers || []).filter((p) => p.id !== performerId).map((p) =>
+        `<a href="artist.html?id=${p.id}">${esc(p.name)}</a>`);
+      const ticket = e.ticket_url && /^https?:\/\//i.test(e.ticket_url)
+        ? `<a href="${esc(e.ticket_url)}" target="_blank" rel="noopener noreferrer">購票 ↗</a>` : "";
+      return `
+        <li>
+          <span>
+            <strong>${esc(fmtDate(e.event_date))} ${esc(time)}</strong>｜${esc(e.venue?.name || "")}<br>
+            <span>${esc(e.title)}</span>
+            ${others.length ? `<br><span class="muted">同場演出：${others.join("、")}</span>` : ""}
+          </span>
+          ${ticket}
+        </li>`;
+    }
+
+    let myFollowId = null;
+    let profileData = null;
+
+    function renderStats() {
+      document.getElementById("p-stats").textContent =
+        `${profileData.follower_count} 人追蹤・${profileData.upcoming_events.length} 場即將演出`;
+    }
+
+    async function setupFollow(me) {
+      const btn = document.getElementById("p-follow");
+      if (!me) {
+        btn.hidden = false;
+        btn.textContent = "登入後追蹤";
+        btn.onclick = () => { location.href = "login.html"; };
+        return;
+      }
+      const follows = await api("/api/me/follows").catch(() => []);
+      const mine = follows.find((f) => f.target_type === "performer" && f.performer?.id === performerId);
+      myFollowId = mine ? mine.id : null;
+      const render = () => {
+        btn.hidden = false;
+        btn.textContent = myFollowId ? "追蹤中 ✓" : "＋ 追蹤";
+        btn.className = myFollowId ? "secondary" : "";
+      };
+      render();
+      btn.onclick = async () => {
+        const msg = document.getElementById("p-follow-msg");
+        btn.disabled = true;
+        try {
+          if (myFollowId) {
+            await api(`/api/me/follows/${myFollowId}`, { method: "DELETE" });
+            myFollowId = null;
+            profileData.follower_count = Math.max(0, profileData.follower_count - 1);
+            msg.textContent = "已取消追蹤";
+          } else {
+            const f = await api("/api/me/follows", { method: "POST", body: { target_type: "performer", performer_id: performerId } });
+            myFollowId = f.id;
+            profileData.follower_count += 1;
+            msg.textContent = "已追蹤，有新演出會通知你";
+          }
+          msg.className = "msg ok";
+        } catch (err) {
+          msg.className = "msg error";
+          msg.textContent = err.message;
+        }
+        btn.disabled = false;
+        render();
+        renderStats();
+      };
+    }
+
+    async function loadProfile(me) {
+      let data;
+      try {
+        data = await api(`/api/performers/${performerId}/profile`);
+      } catch (err) {
+        statusEl.textContent = err.status === 404 ? "找不到這個表演者。" : "載入失敗：" + err.message;
+        statusEl.insertAdjacentHTML("beforeend", ' <a href="artist.html">回到所有樂團與主辦方</a>');
+        return;
+      }
+      const p = data.performer;
+      document.title = `${p.name}｜Gig Radar`;
+      document.getElementById("p-avatar").textContent = initials(p.name);
+      document.getElementById("p-name").textContent = p.name;
+      document.getElementById("p-badges").innerHTML = [
+        `<span class="tag">${esc(p.profile_type ? typeLabel(p.profile_type) : "表演者")}</span>`,
+        p.genre ? `<span class="tag">${esc(genreLabel(p.genre))}</span>` : "",
+        data.claimed ? '<span class="badge approved" title="資料由本人維護">已認證</span>' : ""
+      ].join(" ");
+      profileData = data;
+      renderStats();
+      const links = (p.social_links || []).filter((u) => /^https?:\/\//i.test(u));
+      document.getElementById("p-links").innerHTML = links.map((u, i) =>
+        `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(hostOf(u, i))} ↗</a>`).join("");
+      if (p.bio) {
+        document.getElementById("p-bio-panel").hidden = false;
+        document.getElementById("p-bio").textContent = p.bio;
+      }
+      document.getElementById("p-upcoming").innerHTML = data.upcoming_events.length
+        ? data.upcoming_events.map(eventItem).join("") : '<li class="empty">目前沒有公布的演出</li>';
+      document.getElementById("p-past").innerHTML = data.past_events.length
+        ? data.past_events.map(eventItem).join("") : '<li class="empty">還沒有過去演出紀錄</li>';
+      if (data.products.length) {
+        document.getElementById("p-merch-panel").hidden = false;
+        document.getElementById("p-merch").innerHTML = data.products.map((pr) => {
+          const img = (pr.image_urls && pr.image_urls[0]) || pr.image_url;
+          return `
+            <li>
+              <a href="merch.html" class="artist-merch-item">
+                ${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : '<span class="artist-merch-placeholder" aria-hidden="true">🎁</span>'}
+                <strong>${esc(pr.name)}</strong>
+                <span class="muted">NT$${money(pr.price)}</span>
+              </a>
+            </li>`;
+        }).join("");
+      }
+      document.getElementById("profile").hidden = false;
+      statusEl.hidden = true;
+      await setupFollow(me);
+    }
+
+    meReady.then((me) => (performerId ? loadProfile(me) : loadDirectory()))
+      .catch((err) => { statusEl.textContent = "載入失敗：" + err.message; });
+  </script>
+</body>
+</html>

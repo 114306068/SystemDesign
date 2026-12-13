@@ -1589,3 +1589,33 @@ button.small {
 .apply-details { display: grid; grid-template-columns: auto 1fr; gap: .15rem .7rem; margin: .5rem 0 0; font-size: .88rem; }
 .apply-details dt { color: #6b7280; }
 .apply-details dd { margin: 0; white-space: pre-wrap; }
+
+
+/* ---------- 樂團／主辦方個人頁 ---------- */
+.artist-dir-head { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 1rem; margin-bottom: .6rem; }
+.artist-dir-filter { display: flex; flex-wrap: wrap; gap: .5rem; }
+.artist-dir-filter input { min-width: 12rem; }
+.artist-grid { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .8rem; }
+.artist-card { display: flex; gap: .8rem; align-items: flex-start; padding: .9rem; background: #fff; border: 1px solid #e5e7eb;
+  border-radius: 10px; color: inherit; text-decoration: none; height: 100%; box-sizing: border-box; }
+.artist-card:hover { border-color: #9ca3af; box-shadow: 0 2px 8px rgba(0, 0, 0, .06); }
+.artist-card-body { display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
+.artist-card-bio { font-size: .85rem; color: #4b5563; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.artist-avatar { flex: none; width: 88px; height: 88px; border-radius: 50%; background: #111827; color: #fff;
+  display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 1.6rem; }
+.artist-avatar.small { width: 48px; height: 48px; font-size: 1rem; }
+.artist-hero { display: flex; gap: 1.2rem; align-items: center; flex-wrap: wrap; }
+.artist-hero-body { flex: 1; min-width: 220px; }
+.artist-hero-actions { display: flex; flex-direction: column; align-items: flex-end; gap: .3rem; }
+.artist-hero-actions .msg { margin: 0; font-size: .85rem; }
+.artist-badges { display: flex; gap: .35rem; flex-wrap: wrap; align-items: center; }
+.artist-links { display: flex; flex-wrap: wrap; gap: .3rem .9rem; margin-top: .5rem; font-size: .9rem; }
+.artist-bio { white-space: pre-wrap; line-height: 1.7; margin: 0; }
+.artist-merch { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .8rem; }
+.artist-merch-item { display: flex; flex-direction: column; gap: .3rem; color: inherit; text-decoration: none; }
+.artist-merch-item img, .artist-merch-placeholder { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px;
+  background: #f3f4f6; display: flex; align-items: center; justify-content: center; font-size: 2rem; }
+.modal-performer-link { color: inherit; text-decoration: none; }
+.modal-performer-link:hover strong { text-decoration: underline; }
+.product-performer a { color: inherit; }
+.artist-hero ~ .panels .list a[target="_blank"] { white-space: nowrap; }

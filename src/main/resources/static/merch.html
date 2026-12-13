@@ -200,7 +200,7 @@
           ${isFollowed ? '<span class="followed-badge">追蹤中</span>' : ""}
         </button>
         <div class="product-card-body">
-          <p class="product-performer">${esc(product.performer_name)}</p>
+          <p class="product-performer"><a href="artist.html?id=${product.performer_id}">${esc(product.performer_name)}</a></p>
           <button type="button" class="product-title" data-detail="${product.id}">${esc(product.name)}</button>
           <p class="product-description">${esc(product.description || "表演者精選周邊商品")}</p>
           <div class="product-card-bottom">

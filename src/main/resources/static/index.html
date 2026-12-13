@@ -563,7 +563,9 @@
           return `
             <li class="modal-performer-item">
               <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
-                <strong>${escapeHtml(name)}</strong>
+                ${typeof p === "object" && p?.id
+                  ? `<a href="artist.html?id=${encodeURIComponent(p.id)}" class="modal-performer-link"><strong>${escapeHtml(name)}</strong> <span class="muted" style="font-size:.8rem;">個人頁 →</span></a>`
+                  : `<strong>${escapeHtml(name)}</strong>`}
                 <span class="modal-follow-row">
                   ${pGenre ? `<span class="tag" style="font-size:0.76rem;">${escapeHtml(pGenre)}</span>` : ""}
                   ${typeof p === "object" ? followButton("performer", p?.id) : ""}

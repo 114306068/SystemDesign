@@ -31,6 +31,10 @@ public class Performer {
     @Column(columnDefinition = "text")
     private String bio;
 
+    /** 個人頁顯示的身分：band 樂團、solo 個人表演者、organizer 主辦單位；舊資料為空，當作表演者。 */
+    @Column(length = 20)
+    private String profileType;
+
     @Column(length = 500)
     private String socialUrl;
 
@@ -76,6 +80,8 @@ public class Performer {
     public String getGenre() { return genre; }
     public void setGenre(String genre) { this.genre = genre; }
     public String getBio() { return bio; }
+    public String getProfileType() { return profileType; }
+    public void setProfileType(String profileType) { this.profileType = profileType; }
     public void setBio(String bio) { this.bio = bio; }
     public String getSocialUrl() { return socialUrl; }
     public void setSocialUrl(String socialUrl) { this.socialUrl = socialUrl; }

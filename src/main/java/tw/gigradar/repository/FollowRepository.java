@@ -15,6 +15,8 @@ public interface FollowRepository extends JpaRepository<Follow, Integer> {
 
     List<Follow> findByTargetTypeAndGenre(FollowTarget targetType, String genre);
 
+    long countByTargetTypeAndPerformerId(FollowTarget targetType, Integer performerId);
+
     // ---- 2.2 我的追蹤 ----
 
     List<Follow> findByUserIdOrderByCreatedAtDescIdDesc(Integer userId);

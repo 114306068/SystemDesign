@@ -853,4 +853,44 @@ class ModulesTest {
         assertThat(fetch(band, "/api/requests/" + rejected + "/messages").get("can_send").asBoolean()).isFalse();
         send(band, "/api/requests/" + rejected + "/messages", Map.of("body", "可以再考慮嗎"), status().isConflict());
     }
+
+    // ---------- 樂團／主辦方個人頁 ----------
+
+    @Test
+    void performerHasPublicProfilePage() throws Exception {
+        int mist = idOf(fetch(null, "/api/performers"), "/name", "霧島樂隊");
+        String url = "/api/performers/" + mist + "/profile";
+
+        JsonNode profile = fetch(null, url);   // 不用登入
+        assertThat(profile.at("/performer/name").asText()).isEqualTo("霧島樂隊");
+        assertThat(profile.get("claimed").asBoolean()).isTrue();
+        assertThat(profile.get("upcoming_events").isArray()).isTrue();
+        assertThat(profile.get("past_events").isArray()).isTrue();
+        call(null, get("/api/performers/999999/profile"), null, status().isNotFound());
+
+        // 追蹤數
+        long followers = profile.get("follower_count").asLong();
+        MockHttpSession fan = registerPerformer("new-fan@example.test");
+        send(fan, "/api/me/follows", Map.of("target_type", "performer", "performer_id", mist), status().isCreated());
+        assertThat(fetch(null, url).get("follower_count").asLong()).isEqualTo(followers + 1);
+
+        // 本人設定身分類型
+        Map<String, Object> update = new java.util.HashMap<>(Map.of("name", "霧島樂隊", "genre", "indie",
+                "bio", "來自基隆的獨立樂團", "social_links", List.of("https://instagram.com/mist"), "profile_type", "organizer"));
+        call(band, put("/api/me/performer"), update, status().isOk());
+        JsonNode updated = fetch(null, url);
+        assertThat(updated.at("/performer/profile_type").asText()).isEqualTo("organizer");
+        assertThat(updated.at("/performer/bio").asText()).isEqualTo("來自基隆的獨立樂團");
+        update.put("profile_type", "dj");
+        call(band, put("/api/me/performer"), update, status().isBadRequest());
+
+        // 隱藏的演出不會出現在個人頁
+        crawlOneEvent(crawlSources.save(new CrawlSource("個人頁測試爬蟲", "test", 0)), "霧島樂隊 個人頁測試場", "20:00",
+                List.of("霧島樂隊"));
+        JsonNode withEvent = fetch(null, url);
+        assertThat(withEvent.get("upcoming_events").findValuesAsText("title")).contains("霧島樂隊 個人頁測試場");
+        int eventId = fetch(admin, "/api/admin/events?date_from=2027-01-15").at("/items/0/event/id").asInt();
+        send(admin, "/api/admin/events/" + eventId + "/hide", null, status().isOk());
+        assertThat(fetch(null, url).get("upcoming_events").findValuesAsText("title")).doesNotContain("霧島樂隊 個人頁測試場");
+    }
 }
