@@ -157,6 +157,14 @@ public class BillingService {
         if (order != null && order.getPaymentDeadline() != null && LocalDateTime.now().isAfter(order.getPaymentDeadline())) {
             throw conflict("已超過 20 分鐘付款期限，訂單會自動取消，請重新下單");
         }
+        MatchRequest match = t.getMatchRequest();
+        if (match != null && match.getStatus() != tw.gigradar.model.enums.MatchStatus.accepted) {
+            throw conflict("這筆場地租借已經取消，不能付款");
+        }
+        if (match != null && match.getRentPaymentDeadline() != null
+                && LocalDateTime.now().isAfter(match.getRentPaymentDeadline())) {
+            throw conflict("已超過場租付款期限，這筆租借會自動取消");
+        }
 
         // 模擬第三方金流回傳的交易編號
         t.setPaymentRef("MOCK-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
@@ -167,6 +175,7 @@ public class BillingService {
                 order.setStatus(OrderStatus.paid);
                 notifications.notifyOrderPaid(order);
             }
+            if (match != null) notifications.notifyRentPaid(match, t);
         } else {
             t.setPaymentStatus(PaymentStatus.failed); // 失敗可以再付一次
         }

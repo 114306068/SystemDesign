@@ -43,6 +43,12 @@ public class MatchRequest {
 
     private LocalDateTime decidedAt;
 
+    /** 核准後超過付款期限沒付場租而被取消（舊資料為空） */
+    private Boolean paymentExpired;
+
+    /** 核准後要在 3 天內付場租 */
+    public static final java.time.Duration RENT_PAYMENT_WINDOW = java.time.Duration.ofDays(3);
+
     // ---- 申請表單（舊資料沒有這些欄位，都可為空）----
     @Column(length = 100)
     private String eventTitle;
@@ -88,6 +94,16 @@ public class MatchRequest {
     public void setFinalRent(BigDecimal finalRent) { this.finalRent = finalRent; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getDecidedAt() { return decidedAt; }
+    public boolean isPaymentExpired() { return Boolean.TRUE.equals(paymentExpired); }
+    public void setPaymentExpired(boolean paymentExpired) { this.paymentExpired = paymentExpired; }
+
+    /** 場租付款期限：核准後 3 天，但不晚於演出開始。只有已核准的申請才有。 */
+    public LocalDateTime getRentPaymentDeadline() {
+        if (status != tw.gigradar.model.enums.MatchStatus.accepted || decidedAt == null) return null;
+        LocalDateTime threeDays = decidedAt.plus(RENT_PAYMENT_WINDOW);
+        LocalDateTime showStart = slot.getSlotDate().atTime(slot.getStartTime());
+        return threeDays.isBefore(showStart) ? threeDays : showStart;
+    }
     public void setDecidedAt(LocalDateTime decidedAt) { this.decidedAt = decidedAt; }
 
     public String getEventTitle() { return eventTitle; }

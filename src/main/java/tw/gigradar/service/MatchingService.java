@@ -19,6 +19,7 @@ import tw.gigradar.dto.SlotOut;
 import tw.gigradar.model.*;
 import tw.gigradar.model.enums.EventSource;
 import tw.gigradar.model.enums.MatchStatus;
+import tw.gigradar.model.enums.PaymentStatus;
 import tw.gigradar.model.enums.SlotStatus;
 import tw.gigradar.model.enums.UserRole;
 import tw.gigradar.repository.EventRepository;
@@ -116,7 +117,8 @@ public class MatchingService {
         guard.requireRole(me, UserRole.venue, "場地方");
         return slots.findByVenueOwnerIdOrderBySlotDateAscStartTimeAsc(me.getId()).stream()
                 .map(s -> MySlotOut.from(s, requests.findBySlotIdOrderByCreatedAtAscIdAsc(s.getId()).stream()
-                        .map(r -> MatchRequestOut.from(r, chat.unread(r, MatchMessage.Side.venue)))
+                        .map(r -> MatchRequestOut.from(r, chat.unread(r, MatchMessage.Side.venue),
+                                transactions.findByMatchRequestId(r.getId()).orElse(null)))
                         .toList()))
                 .toList();
     }
@@ -126,7 +128,8 @@ public class MatchingService {
     public List<MatchRequestOut> slotRequests(AppUserDetails me, Integer slotId) {
         VenueSlot slot = mySlot(me, slotId);
         return requests.findBySlotIdOrderByCreatedAtAscIdAsc(slot.getId()).stream()
-                .map(r -> MatchRequestOut.from(r, chat.unread(r, MatchMessage.Side.venue))).toList();
+                .map(r -> MatchRequestOut.from(r, chat.unread(r, MatchMessage.Side.venue),
+                        transactions.findByMatchRequestId(r.getId()).orElse(null))).toList();
     }
 
     // ---------- 3.3 表演者：申請 / 取消 ----------
@@ -185,8 +188,9 @@ public class MatchingService {
             rejectPending(slot); // 額滿了，其他人的申請自動婉拒
         }
         notifyService.notifyFollowers(event); // 2.3 通知追蹤這個表演者 / 場館 / 風格的人
-        billing.chargeMatch(r);               // 5.1 建立場租交易（表演者付款，平台抽成）
-        return MatchRequestOut.from(r);
+        var payment = billing.chargeMatch(r); // 5.1 建立場租交易（表演者付款，平台抽成）
+        notifyService.notifyRentDue(r);
+        return MatchRequestOut.from(r, 0, payment);
     }
 
     public MatchRequestOut reject(AppUserDetails me, Integer requestId) {
@@ -199,6 +203,12 @@ public class MatchingService {
     /** 3.5 第一組確認時建立演出；共演檔期之後確認的團加進同一場。 */
     private Event addToEvent(VenueSlot slot, Performer performer, String formTitle) {
         Event event = slot.getEvent();
+        if (event != null && event.isHidden() && event.getPerformers().isEmpty()) {
+            // 之前因逾期未付場租而下架的演出：換成這次的主辦方重新上架
+            event.setHidden(false);
+            event.setTitle(formTitle != null ? formTitle : performer.getName() + " 現場演出");
+            event.setGenre(performer.getGenre());
+        }
         if (event == null) {
             if (events.existsByVenueIdAndEventDateAndStartTime(slot.getVenue().getId(), slot.getSlotDate(), slot.getStartTime())) {
                 throw conflict("這個場館在同一時段已經有其他演出");
@@ -215,6 +225,37 @@ public class MatchingService {
             event.setTitle(event.getPerformers().stream().map(Performer::getName).collect(Collectors.joining("、")) + " 共演");
         }
         return event;
+    }
+
+    /**
+     * 核准後超過付款期限還沒付場租：取消這筆媒合、帳單作廢，把主辦方從演出移除；
+     * 演出沒有其他表演者就下架，檔期重新開放（還沒過期的話）。回傳取消了幾筆。
+     */
+    public int cancelExpiredUnpaidRents(LocalDateTime now) {
+        int count = 0;
+        for (MatchRequest r : requests.findByStatus(MatchStatus.accepted)) {
+            LocalDateTime deadline = r.getRentPaymentDeadline();
+            if (deadline == null || !now.isAfter(deadline)) continue;
+            var payment = transactions.findByMatchRequestId(r.getId()).orElse(null);
+            if (payment == null || payment.getPaymentStatus() == PaymentStatus.paid) continue;
+
+            payment.setPaymentStatus(PaymentStatus.failed);
+            r.setStatus(MatchStatus.cancelled);
+            r.setPaymentExpired(true);
+            VenueSlot slot = r.getSlot();
+            Event event = slot.getEvent();
+            if (event != null) {
+                event.getPerformers().remove(r.getPerformer());
+                // 沒有其他表演者就下架；演出留在檔期上，下次核准時重新使用（同場館同時段只能有一場演出）
+                if (event.getPerformers().isEmpty()) event.setHidden(true);
+            }
+            if (slot.getStatus() == SlotStatus.booked && !slot.getSlotDate().isBefore(now.toLocalDate())) {
+                slot.setStatus(SlotStatus.open);
+            }
+            notifyService.notifyRentExpired(r);
+            count++;
+        }
+        return count;
     }
 
     private void rejectPending(VenueSlot slot) {

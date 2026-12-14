@@ -1001,4 +1001,75 @@ class ModulesTest {
         for (JsonNode p : products) if (p.get("id").asInt() == productId) return p.get("stock").asInt();
         throw new AssertionError("找不到商品 " + productId);
     }
+
+    // ---------- 場地租借：核准後 3 天內付場租 ----------
+
+    @Autowired
+    private tw.gigradar.service.MatchingService matchingService;
+
+    @Test
+    void acceptedBookingMustPayRentWithinThreeDays() throws Exception {
+        int northShore = fetch(venue, "/api/venues/mine").get(0).get("id").asInt();
+        String date = LocalDate.now().plusDays(20).toString();
+
+        // 準時付款：場地方看得到已付款、平台抽成與實收
+        int paidSlot = send(venue, "/api/slots", slotOn(northShore, date, "14:00", "16:00"), status().isCreated())
+                .get("id").asInt();
+        int paidReq = send(band, "/api/slots/" + paidSlot + "/requests", applyForm("準時付款場"), status().isCreated())
+                .get("id").asInt();
+        JsonNode accepted = send(venue, "/api/requests/" + paidReq + "/accept", null, status().isOk());
+        java.time.LocalDateTime deadline = java.time.LocalDateTime.parse(accepted.get("payment_deadline").asText());
+        assertThat(deadline).isAfter(java.time.LocalDateTime.now().plusDays(2).plusHours(23));
+        assertThat(fetch(band, "/api/me/notifications").findValuesAsText("message"))
+                .anyMatch(m -> m.contains("已核准，請在") && m.contains("前付場租 NT$20000"));
+
+        JsonNode mine = findById(fetch(band, "/api/me/requests"), paidReq);
+        assertThat(mine.get("payment_deadline").asText()).isEqualTo(accepted.get("payment_deadline").asText());
+        send(band, "/api/payments/" + mine.at("/payment/id").asInt() + "/mock-pay", Map.of(), status().isOk());
+        JsonNode venueView = findById(fetch(venue, "/api/slots/" + paidSlot + "/requests"), paidReq);
+        assertThat(venueView.at("/payment/payment_status").asText()).isEqualTo("paid");
+        assertThat(venueView.at("/payment/commission_amount").asInt()).isEqualTo(2000);
+        assertThat(venueView.get("payment_deadline").isNull()).isTrue();
+        assertThat(fetch(venue, "/api/me/notifications").findValuesAsText("message"))
+                .anyMatch(m -> m.contains("已付清場地租借") && m.contains("NT$20000"));
+
+        // 逾期未付：自動取消、檔期重新開放、演出下架，之後不能再付款
+        int lateSlot = send(venue, "/api/slots", slotOn(northShore, date, "18:00", "20:00"), status().isCreated())
+                .get("id").asInt();
+        int lateReq = send(band, "/api/slots/" + lateSlot + "/requests", applyForm("逾期未付場"), status().isCreated())
+                .get("id").asInt();
+        send(venue, "/api/requests/" + lateReq + "/accept", null, status().isOk());
+        JsonNode lateMine = findById(fetch(band, "/api/me/requests"), lateReq);
+        int eventId = lateMine.get("event_id").asInt();
+        assertThat(fetch(null, "/api/events/" + eventId).get("title").asText()).isEqualTo("逾期未付場");
+
+        assertThat(matchingService.cancelExpiredUnpaidRents(java.time.LocalDateTime.now().plusDays(2))).isZero();
+        assertThat(matchingService.cancelExpiredUnpaidRents(java.time.LocalDateTime.now().plusDays(4))).isEqualTo(1);
+
+        JsonNode cancelled = findById(fetch(band, "/api/me/requests"), lateReq);
+        assertThat(cancelled.get("status").asText()).isEqualTo("cancelled");
+        assertThat(cancelled.get("payment_expired").asBoolean()).isTrue();
+        assertThat(cancelled.at("/payment/payment_status").asText()).isEqualTo("failed");
+        assertThat(fetch(null, "/api/slots/" + lateSlot).get("status").asText()).isEqualTo("open");
+        assertThat(fetch(null, "/api/events").findValuesAsText("title")).doesNotContain("逾期未付場");
+        send(band, "/api/payments/" + lateMine.at("/payment/id").asInt() + "/mock-pay", Map.of(), status().isConflict());
+        assertThat(fetch(venue, "/api/me/notifications").findValuesAsText("message"))
+                .anyMatch(m -> m.contains("未在期限內付場租") && m.contains("檔期重新開放"));
+
+        // 已付款的租借不受影響；重新開放的檔期可以再核准給別人
+        assertThat(findById(fetch(band, "/api/me/requests"), paidReq).get("status").asText()).isEqualTo("accepted");
+        MockHttpSession other = registerPerformer("late-other@example.test");
+        send(other, "/api/me/performer", Map.of("name", "接手樂團", "genre", "rock"), status().isCreated());
+        int otherReq = send(other, "/api/slots/" + lateSlot + "/requests", applyForm("接手場"), status().isCreated())
+                .get("id").asInt();
+        send(venue, "/api/requests/" + otherReq + "/accept", null, status().isOk());
+        JsonNode reused = fetch(null, "/api/events/" + eventId);   // 同一場演出換人重新上架
+        assertThat(reused.get("title").asText()).isEqualTo("接手場");
+        assertThat(reused.get("performers").findValuesAsText("name")).containsExactly("接手樂團");
+    }
+
+    private static JsonNode findById(JsonNode array, int id) {
+        for (JsonNode n : array) if (n.get("id").asInt() == id) return n;
+        throw new AssertionError("找不到 id " + id);
+    }
 }

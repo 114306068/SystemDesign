@@ -68,7 +68,8 @@ public final class MatchingDtos {
     /** 表演者看自己的申請：連同檔期與要付的場租。 */
     public record MyRequestOut(Integer id, String status, String message, BigDecimal finalRent,
                                LocalDateTime createdAt, SlotOut slot, Integer eventId, TransactionOut payment,
-                               ApplicationForm form, long unreadMessages) {
+                               ApplicationForm form, long unreadMessages,
+                               LocalDateTime paymentDeadline, boolean paymentExpired) {
         public static MyRequestOut from(MatchRequest r, Transaction payment) {
             return from(r, payment, 0);
         }
@@ -77,7 +78,10 @@ public final class MatchingDtos {
             var slot = r.getSlot();
             return new MyRequestOut(r.getId(), r.getStatus().name(), r.getMessage(), r.getFinalRent(),
                     r.getCreatedAt(), SlotOut.from(slot), slot.getEvent() != null ? slot.getEvent().getId() : null,
-                    TransactionOut.fromNullable(payment), ApplicationForm.from(r), unreadMessages);
+                    TransactionOut.fromNullable(payment), ApplicationForm.from(r), unreadMessages,
+                    payment != null && payment.getPaymentStatus() == tw.gigradar.model.enums.PaymentStatus.paid
+                            ? null : r.getRentPaymentDeadline(),
+                    r.isPaymentExpired());
         }
     }
 }

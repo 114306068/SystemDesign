@@ -6,6 +6,7 @@ import tw.gigradar.model.MatchRequest;
 import tw.gigradar.model.enums.MatchStatus;
 
 public interface MatchRequestRepository extends JpaRepository<MatchRequest, Integer> {
+    java.util.List<MatchRequest> findByStatus(tw.gigradar.model.enums.MatchStatus status);
     List<MatchRequest> findBySlotIdOrderByCreatedAtAscIdAsc(Integer slotId);
 
     List<MatchRequest> findByPerformerIdOrderByCreatedAtDescIdDesc(Integer performerId);

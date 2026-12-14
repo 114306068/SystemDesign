@@ -285,7 +285,9 @@
           const st = String(a.status || "pending").toLowerCase();
           const badgeClass = st === "accepted" || st === "approved" ? "accepted" : st === "rejected" || st === "cancelled" ? "rejected" : "pending";
           const badgeLabel =
-            st === "accepted" || st === "approved" ? "已核准" : st === "rejected" ? "已婉拒" : st === "cancelled" ? "已取消" : "審核中";
+            st === "accepted" || st === "approved" ? "已核准" : st === "rejected" ? "已婉拒"
+              : st === "cancelled" ? (a.payment_expired ? "逾期未付款・已取消" : "已取消") : "審核中";
+          const rentHtml = rentPaymentHtml(a);
           const unread = Number(a.unread_messages || 0);
 
           return `
@@ -294,9 +296,13 @@
                 <strong>${esc(venueName)}</strong>｜${esc(slotDate)} ${esc(startTime)}<br>
                 <span>${esc(title)}</span>${a.form ? `<span class="muted">｜預估 ${esc(a.form.expected_audience)} 人</span>` : ""}
                 ${note ? `<br><span class="muted">${esc(note)}</span>` : ""}
+                ${rentHtml}
               </span>
               <span class="actions">
                 <span class="badge ${badgeClass}">${badgeLabel}</span>
+                ${st === "accepted" && a.payment && a.payment.payment_status !== "paid"
+                  ? `<button type="button" data-pay-rent="${a.payment.id}">付場租 NT$${Number(a.payment.gross_amount).toLocaleString("zh-TW")}</button>`
+                  : ""}
                 <button type="button" class="secondary chat-btn" onclick="openMatchChat(${a.id}, { onClose: loadMyApplications })">
                   協商聊天${unread ? `<span class="unread-dot">${unread}</span>` : ""}
                 </button>
@@ -306,6 +312,37 @@
         })
         .join("");
     }
+
+    // ---------- 場租付款（核准後 3 天內、演出前要付清）----------
+    // payment_deadline 是台灣時間、不帶時區
+    const taipeiTime = (iso) => new Date(String(iso).slice(0, 19) + "+08:00");
+
+    function rentPaymentHtml(a) {
+      if (String(a.status).toLowerCase() !== "accepted" || !a.payment) return "";
+      const rent = `NT$${Number(a.payment.gross_amount).toLocaleString("zh-TW")}`;
+      if (a.payment.payment_status === "paid") {
+        return `<br><span class="rent-paid">✓ 場租 ${rent} 已付款（${esc(a.payment.payment_ref || "")}）</span>`;
+      }
+      const d = a.payment_deadline ? taipeiTime(a.payment_deadline) : null;
+      const when = d ? `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` : "";
+      return `<br><span class="rent-due">待付場租 ${rent}${when ? `，請於 ${when} 前付款，逾期會自動取消租借` : ""}${
+        a.payment.payment_status === "failed" ? "（上次付款失敗，請再試一次）" : ""}</span>`;
+    }
+
+    myAppsEl.addEventListener("click", async (event) => {
+      const button = event.target.closest("[data-pay-rent]");
+      if (!button) return;
+      if (!confirm(`確定付場租嗎？（模擬金流，不會實際扣款）`)) return;
+      button.disabled = true;
+      try {
+        const t = await api(`/api/payments/${button.dataset.payRent}/mock-pay`, { method: "POST", body: { success: true } });
+        alert(`場租付款成功（${t.payment_ref}）`);
+        window.dispatchEvent(new Event("gr:notifications-changed"));
+      } catch (error) {
+        alert(error.message);
+      }
+      loadMyApplications();
+    });
 
     // ---------- 申請表單 ----------
     let applyingSlotId = null;

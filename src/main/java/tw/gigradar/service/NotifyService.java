@@ -8,6 +8,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tw.gigradar.model.Event;
+import tw.gigradar.model.MatchRequest;
 import tw.gigradar.model.Follow;
 import tw.gigradar.model.Notification;
 import tw.gigradar.model.Order;
@@ -80,6 +81,40 @@ public class NotifyService {
                 case online -> "";
             };
             notifyUser(seller, "收到新的周邊訂單 #" + order.getId() + sellerNote + "，請至周邊管理查看。");
+        }
+    }
+
+    // ---------- 場地租借：場租付款 ----------
+
+    private static final java.time.format.DateTimeFormatter MD_HM = java.time.format.DateTimeFormatter.ofPattern("M/d HH:mm");
+
+    private static String slotLabel(MatchRequest r) {
+        return r.getSlot().getVenue().getName() + " " + r.getSlot().getSlotDate().format(java.time.format.DateTimeFormatter.ofPattern("M/d"));
+    }
+
+    public void notifyRentDue(MatchRequest r) {
+        User performer = r.getPerformer().getUser();
+        if (performer == null) return;
+        notifyUser(performer, "場地租借（" + slotLabel(r) + "）已核准，請在 " + r.getRentPaymentDeadline().format(MD_HM)
+                + " 前付場租 NT$" + r.getFinalRent().toPlainString() + "，逾期會自動取消。");
+    }
+
+    public void notifyRentPaid(MatchRequest r, tw.gigradar.model.Transaction t) {
+        User owner = r.getSlot().getVenue().getOwner();
+        if (owner == null) return;
+        notifyUser(owner, "主辦方「" + r.getPerformer().getName() + "」已付清場地租借（" + slotLabel(r) + "）的場租 NT$"
+                + t.getGrossAmount().toPlainString() + "。");
+    }
+
+    public void notifyRentExpired(MatchRequest r) {
+        User performer = r.getPerformer().getUser();
+        if (performer != null) {
+            notifyUser(performer, "場地租借（" + slotLabel(r) + "）超過付款期限未付場租，已自動取消。");
+        }
+        User owner = r.getSlot().getVenue().getOwner();
+        if (owner != null) {
+            notifyUser(owner, "主辦方「" + r.getPerformer().getName() + "」未在期限內付場租，場地租借（" + slotLabel(r)
+                    + "）已自動取消，檔期重新開放。");
         }
     }
 

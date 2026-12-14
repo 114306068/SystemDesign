@@ -1661,3 +1661,10 @@ button.small {
 .pay-deadline b { font-variant-numeric: tabular-nums; }
 .pay-deadline.urgent { color: #b91c1c; }
 .pay-deadline.expired { color: #6b7280; }
+
+
+/* ---------- 場地租借：場租付款 ---------- */
+.rent-due { color: #92400e; font-size: .88rem; }
+.rent-paid { color: #047857; font-size: .88rem; }
+.rent-summary { margin: .4rem 0; padding: .45rem .65rem; border-radius: 8px; background: #fffbeb; color: #92400e; font-size: .86rem; }
+.rent-summary.paid { background: #ecfdf5; color: #047857; }
