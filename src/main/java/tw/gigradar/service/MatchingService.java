@@ -76,7 +76,10 @@ public class MatchingService {
 
     public SlotOut create(AppUserDetails me, SlotCreate req) {
         Venue venue = guard.myApprovedVenue(me, req.venueId());
-        if (req.slotDate().isBefore(LocalDate.now())) throw badRequest("日期不能早於今天");
+        // 不能上架當天的檔期（以台灣時間判斷，雲端主機是 UTC）
+        if (!req.slotDate().isAfter(LocalDate.now(java.time.ZoneId.of("Asia/Taipei")))) {
+            throw badRequest("不能上架當天或過去的檔期，最早只能上架明天");
+        }
         if (!req.endTime().isAfter(req.startTime())) throw badRequest("結束時間要晚於開始時間");
         if (req.lastMinuteRent() != null && req.lastMinuteRent().compareTo(req.rent()) > 0) {
             throw badRequest("即期優惠價不能高於原場租");

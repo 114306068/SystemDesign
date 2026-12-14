@@ -455,6 +455,8 @@
     const ymd = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
     const hm = (t) => (t ? String(t).slice(0, 5) : "");
     const todayStr = ymd(new Date());
+    // 檔期最早只能上架明天
+    document.getElementById("slot-date").min = ymd(new Date(Date.now() + 86400000));
     let calMonth = todayStr.slice(0, 7);
     let calData = null;
     let calSelected = null;
@@ -549,8 +551,9 @@
       const past = date < todayStr;
       const approved = myVenue.claim_status === "approved";
       const newSlotBtn = document.getElementById("cal-new-slot");
-      newSlotBtn.disabled = past || !approved;
-      newSlotBtn.title = past ? "不能早於今天" : (!approved ? "場館通過審核後才能發布空檔" : "");
+      newSlotBtn.disabled = date <= todayStr || !approved;
+      newSlotBtn.title = date <= todayStr ? "不能上架當天或過去的檔期，最早只能上架明天"
+        : (!approved ? "場館通過審核後才能發布空檔" : "");
       document.getElementById("blockout-form").hidden = past;
       document.getElementById("cal-day-msg").textContent = "";
     }

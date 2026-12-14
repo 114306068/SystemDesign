@@ -321,6 +321,10 @@ class ModulesTest {
                 "end_time", "22:00", "rent", 10000, "last_minute_rent", 20000), status().isBadRequest());
         send(venue, "/api/slots", Map.of("venue_id", northShore, "slot_date", LocalDate.now().minusDays(1).toString(),
                 "start_time", "19:00", "end_time", "22:00", "rent", 10000), status().isBadRequest());
+        // 當天的檔期也不能上架（以台灣時間判斷）
+        send(venue, "/api/slots", Map.of("venue_id", northShore,
+                "slot_date", LocalDate.now(java.time.ZoneId.of("Asia/Taipei")).toString(),
+                "start_time", "23:00", "end_time", "23:30", "rent", 10000), status().isBadRequest());
         int other = idOf(fetch(null, "/api/venues"), "/name", "西門回聲");
         send(venue, "/api/slots", Map.of("venue_id", other, "slot_date", day, "start_time", "19:00",
                 "end_time", "22:00", "rent", 10000), status().isForbidden());
