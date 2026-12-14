@@ -1645,3 +1645,12 @@ button.small {
 .payment-option input { width: 16px; min-height: 16px; margin-top: .2rem; flex: none; }
 .payment-option span { display: flex; flex-direction: column; gap: .15rem; }
 .payment-option small { color: var(--muted, #6b7280); }
+
+
+/* ---------- 我的訂單：狀態分類 ---------- */
+.order-tabs { display: flex; flex-wrap: wrap; gap: .4rem; margin: .2rem 0 .8rem; }
+.order-tab { min-height: 32px; padding: 0 .85rem; border-radius: 999px; background: #fff; color: #374151;
+  border: 1px solid #d1d5db; font-size: .88rem; display: inline-flex; align-items: center; gap: .35rem; }
+.order-tab span { background: #f3f4f6; color: #374151; border-radius: 999px; padding: 0 .45rem; font-size: .75rem; }
+.order-tab.active { background: #111827; color: #fff; border-color: #111827; }
+.order-tab.active span { background: rgba(255, 255, 255, .2); color: #fff; }

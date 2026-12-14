@@ -21,6 +21,7 @@
       <div>
         <section class="panel">
           <h2>我的周邊訂單</h2>
+          <div id="order-tabs" class="order-tabs" role="tablist" aria-label="訂單狀態"></div>
           <ul id="orders" class="list"></ul>
           <p class="muted">付款與配送狀態為模擬資訊，不會連接真實金流或物流服務。<a href="merch.html">去預購 →</a></p>
         </section>
@@ -144,8 +145,49 @@
       })[provider] || '';
     }
 
+    // 訂單分類：待付款（線上付款還沒付）、待取貨（現場取貨或寄送中）、已完成、已取消
+    const ORDER_TABS = [
+      ['all', '全部'], ['to_pay', '待付款'], ['to_receive', '待取貨'], ['done', '已完成'], ['cancelled', '已取消']
+    ];
+    let orderTab = 'all';
+    let myOrders = [];
+
+    function orderCategory(o) {
+      if (o.status === 'cancelled') return 'cancelled';
+      if (o.status === 'picked_up') return 'done';
+      if (o.fulfillment === 'shipping' && o.status === 'paid' && o.shipping_status === 'delivered') return 'done';
+      if (o.status === 'pending_payment' && (o.payment_method || 'online') === 'online') return 'to_pay';
+      return 'to_receive';
+    }
+
+    function renderOrderTabs() {
+      const counts = {};
+      myOrders.forEach(o => { const c = orderCategory(o); counts[c] = (counts[c] || 0) + 1; });
+      $('order-tabs').innerHTML = ORDER_TABS.map(([key, label]) => {
+        const n = key === 'all' ? myOrders.length : counts[key] || 0;
+        return `<button type="button" role="tab" class="order-tab${key === orderTab ? ' active' : ''}"
+          aria-selected="${key === orderTab}" data-order-tab="${key}">${label}${n ? `<span>${n}</span>` : ''}</button>`;
+      }).join('');
+    }
+
+    $('order-tabs').addEventListener('click', event => {
+      const tab = event.target.closest('[data-order-tab]');
+      if (!tab) return;
+      orderTab = tab.dataset.orderTab;
+      renderOrders();
+    });
+
     async function loadOrders() {
-      const list = await api('/api/me/orders');
+      myOrders = await api('/api/me/orders');
+      renderOrders();
+    }
+
+    function renderOrders() {
+      renderOrderTabs();
+      const list = orderTab === 'all' ? myOrders : myOrders.filter(o => orderCategory(o) === orderTab);
+      const emptyText = myOrders.length
+        ? `沒有${ORDER_TABS.find(([key]) => key === orderTab)[1]}的訂單`
+        : '還沒有訂單';
       $('orders').innerHTML = list.length ? list.map(o => `
         <li class="order-tracking-card"><span>
             <strong>#${o.id} ${esc(o.performer.name)}</strong> ${orderBadge(o)}<br>
@@ -169,7 +211,7 @@
                   ? `<button class="secondary" onclick="cancelOrder(${o.id})">取消訂單</button>` : '')
               : ''}
           </span></li>`).join('')
-        : emptyLi('還沒有訂單');
+        : emptyLi(emptyText);
     }
 
     async function cancelOrder(id) {
