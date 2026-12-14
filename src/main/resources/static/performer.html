@@ -380,10 +380,11 @@
                     ? `宅配｜${escapeHtml(order.shipping_address || "")}`
                     : `超商取貨｜${escapeHtml(storeProviderName(order.store_provider))} ${escapeHtml(order.store_name || "")}${order.store_address ? `｜${escapeHtml(order.store_address)}` : ""}`}｜${escapeHtml(order.recipient_name || "")} ${escapeHtml(order.recipient_phone || "")}｜模擬運費 NT$${Number(order.shipping_fee).toLocaleString("zh-TW")}｜${({ preparing: "備貨中", shipped: "已寄出", delivered: "已送達" })[order.shipping_status] || "備貨中"}`
                   : `現場取貨：${escapeHtml(order.event_title || "未指定場次")}`
-              }<br>合計 NT$${Number(order.total_amount).toLocaleString("zh-TW")}｜${new Date(order.created_at).toLocaleString("zh-TW")}</span>
-            </span><span class="actions">${statusBadge(order.status, order.fulfillment, order.shipping_status)}${
-              order.fulfillment === "shipping" && order.status === "paid" && ["preparing", "shipped"].includes(order.shipping_status)
-                ? `<button type="button" class="secondary shipping-status-button" data-order-id="${order.order_id}" data-status="${order.shipping_status === "preparing" ? "shipped" : "delivered"}">${order.shipping_status === "preparing" ? "標記已寄出" : "標記已送達"}</button>`
+              }<br>合計 NT$${Number(order.total_amount).toLocaleString("zh-TW")}｜${({ online: "線上付款", on_site: "現場付款", cash_on_delivery: "貨到付款" })[order.payment_method] || "線上付款"}｜${new Date(order.created_at).toLocaleString("zh-TW")}</span>
+            </span><span class="actions">${statusBadge(order.status, order.fulfillment, order.shipping_status, order.payment_method)}${
+              order.fulfillment === "shipping" && ["preparing", "shipped"].includes(order.shipping_status)
+                && (order.status === "paid" || (order.status === "pending_payment" && order.payment_method === "cash_on_delivery"))
+                ? `<button type="button" class="secondary shipping-status-button" data-order-id="${order.order_id}" data-status="${order.shipping_status === "preparing" ? "shipped" : "delivered"}">${order.shipping_status === "preparing" ? "標記已寄出" : order.payment_method === "cash_on_delivery" && order.status === "pending_payment" ? "標記已送達・已收款" : "標記已送達"}</button>`
                 : ""
             }</span></li>
           `).join("")
@@ -412,7 +413,14 @@
       }
     });
 
-    function statusBadge(status, fulfillment = "pickup", shippingStatus) {
+    function statusBadge(status, fulfillment = "pickup", shippingStatus, paymentMethod = "online") {
+      if (status === "pending_payment" && paymentMethod === "on_site") {
+        return '<span class="badge pending">現場付款・待取貨</span>';
+      }
+      if (status === "pending_payment" && paymentMethod === "cash_on_delivery") {
+        const label = ({ preparing: "備貨中", shipped: "已寄出" })[shippingStatus] || "備貨中";
+        return `<span class="badge pending">貨到付款・${label}</span>`;
+      }
       if (fulfillment === "shipping" && status === "paid") {
         const label = ({ preparing: "備貨中", shipped: "已寄出", delivered: "已送達" })[shippingStatus] || "備貨中";
         return `<span class="badge approved">已付款・${label}</span>`;
@@ -652,20 +660,22 @@
       try {
         const orders = await api(`/api/events/${eventId}/pickup-list`);
         if (!Array.isArray(orders) || orders.length === 0) {
-          listEl.innerHTML = '<li class="empty">此場次目前尚無已付款的周邊預購。</li>';
+          listEl.innerHTML = '<li class="empty">此場次目前尚無待取貨的周邊預購。</li>';
           return;
         }
         listEl.innerHTML = orders
           .map((o) => {
             const items = (o.items || []).map((i) => `${escapeHtml(i.name)} × ${i.quantity}`).join("、") || "周邊商品";
             const picked = o.status === "picked_up";
+            const payOnSite = o.status === "pending_payment";
             return `
               <li>
                 <span>
                   <strong>${items}</strong><br>
                   <span class="muted">買家：${escapeHtml(o.buyer_name || "觀眾")}｜取貨碼：<code>${escapeHtml(o.pickup_code || "")}</code></span>
                 </span>
-                <span class="badge ${picked ? "accepted" : "pending"}">${picked ? "已取貨" : "待取貨"}</span>
+                <span class="badge ${picked ? "accepted" : "pending"}">${picked ? "已取貨"
+                  : payOnSite ? `待取貨・現場收款 NT$${Number(o.total_amount).toLocaleString("zh-TW")}` : "待取貨"}</span>
               </li>`;
           })
           .join("");
@@ -763,13 +773,15 @@
       const msg = document.getElementById("pickup-msg");
       const code = document.getElementById("pickup-code").value.trim().toUpperCase();
       try {
-        await api("/api/orders/pickup", {
+        const order = await api("/api/orders/pickup", {
           method: "POST",
           body: JSON.stringify({ pickup_code: code })
         });
         window.dispatchEvent(new Event("gr:notifications-changed"));
         msg.className = "msg ok";
-        msg.textContent = `✓ 取貨碼 ${code} 已完成現場核銷！`;
+        msg.textContent = order && order.payment_method === "on_site"
+          ? `✓ 取貨碼 ${code} 已完成核銷，並確認現場收款 NT$${Number(order.total_amount).toLocaleString("zh-TW")}`
+          : `✓ 取貨碼 ${code} 已完成現場核銷！`;
         document.getElementById("pickup-code").value = "";
         const selectedEventId = document.getElementById("pickup-event-select").value;
         if (selectedEventId) await loadPickupList(selectedEventId);

@@ -17,5 +17,6 @@ public record MerchSalesOut(long orderCount, long paidOrderCount, long itemsSold
                               String fulfillment, DeliveryMethod deliveryMethod, BigDecimal shippingFee,
                               ShippingStatus shippingStatus, String recipientName, String recipientPhone,
                               ConvenienceStoreProvider storeProvider, String shippingAddress,
-                              String storeName, String storeAddress) {}
+                              String storeName, String storeAddress,
+                              tw.gigradar.model.enums.PaymentMethod paymentMethod) {}
 }

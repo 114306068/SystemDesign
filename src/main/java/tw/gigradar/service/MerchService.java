@@ -25,6 +25,7 @@ import tw.gigradar.model.*;
 import tw.gigradar.model.enums.DeliveryMethod;
 import tw.gigradar.model.enums.Fulfillment;
 import tw.gigradar.model.enums.OrderStatus;
+import tw.gigradar.model.enums.PaymentMethod;
 import tw.gigradar.model.enums.PaymentStatus;
 import tw.gigradar.model.enums.ShippingStatus;
 import tw.gigradar.repository.*;
@@ -125,7 +126,7 @@ public class MerchService {
             order.getFulfillment().name(), order.getDeliveryMethod(),
             order.getShippingFee() == null ? BigDecimal.ZERO : order.getShippingFee(),
             order.getShippingStatus(), order.getRecipientName(), order.getRecipientPhone(), order.getStoreProvider(),
-            order.getShippingAddress(), order.getStoreName(), order.getStoreAddress()
+            order.getShippingAddress(), order.getStoreName(), order.getStoreAddress(), order.getPaymentMethod()
         )).toList();
 
         return new MerchSalesOut(myOrders.size(), paidOrderCount, itemsSold, pickedUpOrderCount,
@@ -194,6 +195,13 @@ public class MerchService {
 
     public OrderOut createOrder(AppUserDetails me, OrderCreate req) {
         Fulfillment fulfillment = req.fulfillment() == null ? Fulfillment.pickup : req.fulfillment();
+        PaymentMethod paymentMethod = req.paymentMethod() == null ? PaymentMethod.online : req.paymentMethod();
+        if (paymentMethod == PaymentMethod.on_site && fulfillment != Fulfillment.pickup) {
+            throw badRequest("現場付款只適用於演出現場取貨");
+        }
+        if (paymentMethod == PaymentMethod.cash_on_delivery && fulfillment != Fulfillment.shipping) {
+            throw badRequest("貨到付款只適用於寄送訂單");
+        }
         Event event = null;
         BigDecimal shippingFee = BigDecimal.ZERO;
         if (fulfillment == Fulfillment.shipping) {
@@ -258,6 +266,7 @@ public class MerchService {
         total = total.add(shippingFee);
         Order order = new Order(users.getReferenceById(me.getId()), seller, event, total);
         order.setFulfillment(fulfillment);
+        order.setPaymentMethod(paymentMethod);
         order.setShippingFee(shippingFee);
         if (fulfillment == Fulfillment.shipping) {
             order.setDeliveryMethod(req.deliveryMethod());
@@ -303,6 +312,9 @@ public class MerchService {
                 .filter(o -> o.getUser().getId().equals(me.getId()))
                 .orElseThrow(() -> notFound("找不到這筆訂單"));
         if (order.getStatus() != OrderStatus.pending_payment) throw conflict("只有尚未付款的訂單可以取消");
+        if (order.getShippingStatus() != null && order.getShippingStatus() != ShippingStatus.preparing) {
+            throw conflict("商品已經寄出，不能取消訂單");
+        }
         order.getItems().forEach(i -> {
             i.getProduct().setStock(i.getProduct().getStock() + i.getQuantity());
             if (i.getProductOptionId() != null) {
@@ -323,9 +335,12 @@ public class MerchService {
         Performer performer = guard.myPerformer(me);
         Event event = events.findById(eventId).orElseThrow(() -> notFound("找不到這場演出"));
         if (!event.getPerformers().contains(performer)) throw forbidden("這不是你的演出");
+        // 已付款的訂單，加上選擇現場付款、還沒付錢的訂單
         return orders.findByEventIdAndPerformerIdAndStatusInOrderByIdAsc(eventId, performer.getId(),
-                        List.of(OrderStatus.paid, OrderStatus.picked_up))
-                .stream().map(this::toOut).toList();
+                        List.of(OrderStatus.paid, OrderStatus.picked_up, OrderStatus.pending_payment))
+                .stream()
+                .filter(o -> o.getStatus() != OrderStatus.pending_payment || o.getPaymentMethod() == PaymentMethod.on_site)
+                .map(this::toOut).toList();
     }
 
     public OrderOut pickup(AppUserDetails me, String code) {
@@ -334,6 +349,10 @@ public class MerchService {
                 .filter(o -> o.getPerformer().getId().equals(performer.getId()))
                 .orElseThrow(() -> notFound("查無此取貨碼"));
         if (order.getStatus() == OrderStatus.picked_up) throw conflict("這筆訂單已經取貨過了");
+        // 現場付款：核銷取貨碼時一併確認收款
+        if (order.getStatus() == OrderStatus.pending_payment && order.getPaymentMethod() == PaymentMethod.on_site) {
+            billing.collectOffline(order, "ONSITE");
+        }
         if (order.getStatus() != OrderStatus.paid) throw conflict("這筆訂單還沒付款，不能取貨");
         order.setStatus(OrderStatus.picked_up);
         order.setPickedUpAt(LocalDateTime.now());
@@ -347,12 +366,16 @@ public class MerchService {
                 .filter(item -> item.getPerformer().getId().equals(performer.getId()))
                 .orElseThrow(() -> notFound("找不到這筆訂單"));
         if (order.getFulfillment() != Fulfillment.shipping) throw badRequest("只有寄送訂單可以更新配送狀態");
-        if (order.getStatus() != OrderStatus.paid) throw conflict("訂單付款後才能更新配送狀態");
+        boolean cashOnDelivery = order.getStatus() == OrderStatus.pending_payment
+                && order.getPaymentMethod() == PaymentMethod.cash_on_delivery;
+        if (order.getStatus() != OrderStatus.paid && !cashOnDelivery) throw conflict("訂單付款後才能更新配送狀態");
         ShippingStatus current = order.getShippingStatus() == null ? ShippingStatus.preparing : order.getShippingStatus();
         ShippingStatus expected = current == ShippingStatus.preparing ? ShippingStatus.shipped
                 : current == ShippingStatus.shipped ? ShippingStatus.delivered : null;
         if (req.status() != expected) throw conflict("配送狀態只能依序更新：備貨中 → 已寄出 → 已送達");
         order.setShippingStatus(req.status());
+        // 貨到付款：送達時代表已經收到貨款
+        if (cashOnDelivery && req.status() == ShippingStatus.delivered) billing.collectOffline(order, "COD");
         notifications.notifyShippingStatus(order, req.status());
         return toOut(order);
     }

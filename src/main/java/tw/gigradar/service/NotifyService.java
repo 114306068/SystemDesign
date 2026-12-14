@@ -66,11 +66,26 @@ public class NotifyService {
     }
 
     public void notifyOrderCreated(Order order) {
-        notifyUser(order.getUser(), "周邊訂單 #" + order.getId() + " 已成功建立，請完成模擬付款。");
+        String buyerNote = switch (order.getPaymentMethod()) {
+            case on_site -> "請在演出現場取貨時出示取貨碼並付款。";
+            case cash_on_delivery -> "商品送達時再付款（貨到付款）。";
+            case online -> "請完成模擬付款。";
+        };
+        notifyUser(order.getUser(), "周邊訂單 #" + order.getId() + " 已成功建立，" + buyerNote);
         User seller = order.getPerformer().getUser();
         if (seller != null && !seller.getId().equals(order.getUser().getId())) {
-            notifyUser(seller, "收到新的周邊訂單 #" + order.getId() + "，請至周邊管理查看。");
+            String sellerNote = switch (order.getPaymentMethod()) {
+                case on_site -> "（現場付款）";
+                case cash_on_delivery -> "（貨到付款，可以開始備貨）";
+                case online -> "";
+            };
+            notifyUser(seller, "收到新的周邊訂單 #" + order.getId() + sellerNote + "，請至周邊管理查看。");
         }
+    }
+
+    /** 現場付款／貨到付款收到錢時，只通知買家（賣家自己按的收款）。 */
+    public void notifyOfflinePaymentCollected(Order order) {
+        notifyUser(order.getUser(), "周邊訂單 #" + order.getId() + " 已完成付款。");
     }
 
     public void notifyOrderPaid(Order order) {

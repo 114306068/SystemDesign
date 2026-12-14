@@ -11,6 +11,7 @@ import tw.gigradar.model.enums.OrderStatus;
 import tw.gigradar.model.enums.DeliveryMethod;
 import tw.gigradar.model.enums.ConvenienceStoreProvider;
 import tw.gigradar.model.enums.ShippingStatus;
+import tw.gigradar.model.enums.PaymentMethod;
 
 /** D6 預購訂單（主檔）。買了哪些商品記在 {@link OrderItem}（明細）。 */
 @Entity
@@ -41,6 +42,11 @@ public class Order {
 
     @Enumerated(EnumType.STRING)
     private DeliveryMethod deliveryMethod;
+
+    /** 付款方式；舊訂單沒有這欄，視為線上付款 */
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    private PaymentMethod paymentMethod;
 
     @Enumerated(EnumType.STRING)
     private ConvenienceStoreProvider storeProvider;
@@ -101,6 +107,8 @@ public class Order {
     public Event getEvent() { return event; }
     public void setEvent(Event event) { this.event = event; }
     public Fulfillment getFulfillment() { return fulfillment; }
+    public PaymentMethod getPaymentMethod() { return paymentMethod == null ? PaymentMethod.online : paymentMethod; }
+    public void setPaymentMethod(PaymentMethod paymentMethod) { this.paymentMethod = paymentMethod; }
     public void setFulfillment(Fulfillment fulfillment) { this.fulfillment = fulfillment; }
     public DeliveryMethod getDeliveryMethod() { return deliveryMethod; }
     public void setDeliveryMethod(DeliveryMethod deliveryMethod) { this.deliveryMethod = deliveryMethod; }

@@ -62,7 +62,8 @@ public final class MerchDtos {
             ConvenienceStoreProvider storeProvider,
             @Size(max = 100) String storeName,
             @Size(max = 300) String storeAddress,
-            @NotEmpty(message = "請至少選一件商品") List<@Valid OrderItemRequest> items) {}
+            @NotEmpty(message = "請至少選一件商品") List<@Valid OrderItemRequest> items,
+            tw.gigradar.model.enums.PaymentMethod paymentMethod) {}
 
     /** 現場核銷：輸入觀眾出示的取貨碼 */
     public record PickupRequest(@NotBlank(message = "請輸入取貨碼") String pickupCode) {}
@@ -78,10 +79,15 @@ public final class MerchDtos {
                            String fulfillment, DeliveryMethod deliveryMethod, BigDecimal shippingFee,
                            ShippingStatus shippingStatus, String recipientName, String recipientPhone,
                            ConvenienceStoreProvider storeProvider,
-                           String shippingAddress, String storeName, String storeAddress) {
+                           String shippingAddress, String storeName, String storeAddress,
+                           tw.gigradar.model.enums.PaymentMethod paymentMethod) {
         public static OrderOut from(Order o, Transaction payment) {
             boolean paid = o.getStatus() == OrderStatus.paid || o.getStatus() == OrderStatus.picked_up;
-            return new OrderOut(o.getId(), o.getStatus().name(), o.getTotalAmount(), paid ? o.getPickupCode() : null,
+            // 現場付款的訂單還沒付錢也要有取貨碼，到現場出示後當場付款
+            boolean payAtPickup = o.getStatus() == OrderStatus.pending_payment
+                    && o.getPaymentMethod() == tw.gigradar.model.enums.PaymentMethod.on_site;
+            return new OrderOut(o.getId(), o.getStatus().name(), o.getTotalAmount(),
+                    paid || payAtPickup ? o.getPickupCode() : null,
                     o.getCreatedAt(), o.getPickedUpAt(), o.getUser().getDisplayName(),
                     PerformerOut.from(o.getPerformer()), o.getEvent() != null ? EventOut.from(o.getEvent()) : null,
                     o.getItems().stream()
@@ -91,7 +97,7 @@ public final class MerchDtos {
                     TransactionOut.fromNullable(payment), o.getFulfillment().name(), o.getDeliveryMethod(),
                     o.getShippingFee() == null ? BigDecimal.ZERO : o.getShippingFee(), o.getShippingStatus(),
                     o.getRecipientName(), o.getRecipientPhone(), o.getStoreProvider(), o.getShippingAddress(),
-                    o.getStoreName(), o.getStoreAddress());
+                    o.getStoreName(), o.getStoreAddress(), o.getPaymentMethod());
         }
     }
 }

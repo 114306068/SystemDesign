@@ -91,6 +91,11 @@
             </div>
           </div>
         </section>
+
+        <section class="panel">
+          <h3 style="margin-top:0;">付款方式</h3>
+          <div id="payment-methods" class="payment-methods" role="radiogroup" aria-label="付款方式"></div>
+        </section>
       </div>
 
       <aside class="panel checkout-summary">
@@ -99,7 +104,7 @@
         <div class="cart-total" id="shipping-total-row" hidden><span>模擬運費</span><strong id="shipping-total">NT$0</strong></div>
         <div class="cart-total"><span>合計</span><strong id="cart-total">NT$0</strong></div>
         <button id="checkout" type="button" disabled>建立訂單</button>
-        <p class="muted cart-hint">付款與物流均為模擬流程，不會連接金流或物流服務；送單後可使用模擬付款，寄送狀態由主辦方更新。</p>
+        <p class="muted cart-hint">付款與物流均為模擬流程，不會連接金流或物流服務。線上付款在送單後模擬付款；現場付款與貨到付款由主辦方在取貨或送達時確認收款。</p>
         <p id="order-message" class="msg" role="status"></p>
       </aside>
     </div>
@@ -117,6 +122,25 @@
     let cartPerformerId = null;
 
     const cartLine = (key, quantity) => cartLineOf(products, key, quantity);
+
+    // 付款方式：現場付款只能搭配現場取貨，貨到付款只能搭配寄送
+    const PAYMENT_METHODS = {
+      online: { label: "線上付款", hint: "建立訂單後立即使用模擬金流付款" },
+      on_site: { label: "現場付款", hint: "到演出現場取貨時出示取貨碼並付款" },
+      cash_on_delivery: { label: "貨到付款", hint: "商品送達時付款給配送人員" }
+    };
+    let paymentMethod = "online";
+
+    function renderPaymentMethods() {
+      const shipping = $("fulfillment").value === "shipping";
+      const allowed = ["online", shipping ? "cash_on_delivery" : "on_site"];
+      if (!allowed.includes(paymentMethod)) paymentMethod = "online";
+      $("payment-methods").innerHTML = allowed.map(value => `
+        <label class="payment-option${value === paymentMethod ? " selected" : ""}">
+          <input type="radio" name="payment-method" value="${value}" ${value === paymentMethod ? "checked" : ""}>
+          <span><strong>${PAYMENT_METHODS[value].label}</strong><small>${PAYMENT_METHODS[value].hint}</small></span>
+        </label>`).join("");
+    }
 
     // 清單是空的就沒有運費
     function selectedShippingFee() {
@@ -178,6 +202,7 @@
       $("checkout").disabled = quantity === 0;
       $("checkout").textContent = shopUser ? "建立訂單" : "登入並建立訂單";
       updateFulfillmentFields();
+      renderPaymentMethods();
       const empty = !cart.size && $("done-state").hidden;
       $("empty-state").hidden = !empty;
       $("checkout-layout").hidden = !cart.size;
@@ -234,6 +259,11 @@
     });
 
     $("fulfillment").addEventListener("change", renderCart);
+    $("payment-methods").addEventListener("change", event => {
+      if (event.target.name !== "payment-method") return;
+      paymentMethod = event.target.value;
+      renderPaymentMethods();
+    });
     $("delivery-method").addEventListener("change", renderCart);
 
     $("checkout").addEventListener("click", async () => {
@@ -247,6 +277,7 @@
       if (!shipping && !eventId) return showError("請先選擇演出取貨場次。");
       const body = {
         fulfillment,
+        payment_method: paymentMethod,
         event_id: eventId,
         items: [...cart.entries()].map(([key, quantity]) => {
           const { productId, optionId } = cartLine(key, quantity);
@@ -277,8 +308,17 @@
         cart.clear();
         cartPerformerId = null;
         saveCart(cart, null);
-        $("done-text").textContent = `訂單 #${order.id} 已建立，請使用下方模擬付款完成訂單。`;
-        $("payment-result").innerHTML = paymentHtml(order.payment);
+        const amount = `NT$${money(order.total_amount)}`;
+        if (order.payment_method === "on_site") {
+          $("done-text").textContent = `訂單 #${order.id} 已建立，付款方式為現場付款。請在演出現場取貨時出示取貨碼，並付款 ${amount}。`;
+          $("payment-result").innerHTML = `<p>取貨碼 <span class="code">${esc(order.pickup_code || "")}</span></p>`;
+        } else if (order.payment_method === "cash_on_delivery") {
+          $("done-text").textContent = `訂單 #${order.id} 已建立，付款方式為貨到付款。商品送達時再付款 ${amount}。`;
+          $("payment-result").innerHTML = "";
+        } else {
+          $("done-text").textContent = `訂單 #${order.id} 已建立，請使用下方模擬付款完成訂單。`;
+          $("payment-result").innerHTML = paymentHtml(order.payment);
+        }
         $("done-state").hidden = false;
         $("status").hidden = true;
         renderCart();

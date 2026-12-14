@@ -1635,3 +1635,13 @@ button.small {
   .checkout-layout { grid-template-columns: 1fr; }
   .checkout-summary { position: static; }
 }
+
+
+/* ---------- 結帳：付款方式 ---------- */
+.payment-methods { display: grid; gap: .6rem; }
+.payment-option { display: flex !important; flex-direction: row !important; align-items: flex-start; gap: .6rem;
+  padding: .75rem .9rem; border: 1px solid var(--line, #e5e7eb); border-radius: 10px; cursor: pointer; }
+.payment-option.selected { border-color: #111827; background: #f9fafb; }
+.payment-option input { width: 16px; min-height: 16px; margin-top: .2rem; flex: none; }
+.payment-option span { display: flex; flex-direction: column; gap: .15rem; }
+.payment-option small { color: var(--muted, #6b7280); }

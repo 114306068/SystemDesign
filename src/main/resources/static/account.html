@@ -90,7 +90,16 @@
     // ---------- 我的周邊訂單（4.2）----------
     function reloadAll() { loadOrders(); } // 付款後 app.js 會呼叫
 
+    const PAYMENT_METHOD_LABEL = { online: '線上付款', on_site: '現場付款', cash_on_delivery: '貨到付款' };
+
     function orderBadge(order) {
+      if (order.status === 'pending_payment' && order.payment_method === 'on_site') {
+        return '<span class="badge pending">待取貨・現場付款</span>';
+      }
+      if (order.status === 'pending_payment' && order.payment_method === 'cash_on_delivery') {
+        const label = ({ preparing: '備貨中', shipped: '已寄出', delivered: '已送達' })[order.shipping_status] || '備貨中';
+        return `<span class="badge pending">貨到付款・${label}</span>`;
+      }
       if (order.fulfillment === 'shipping' && order.status === 'paid') {
         const label = ({ preparing: '備貨中', shipped: '已寄出', delivered: '已送達' })[order.shipping_status] || '備貨中';
         return `<span class="badge approved">已付款・${label}</span>`;
@@ -103,12 +112,23 @@
         return '<p class="order-cancelled">此訂單已取消</p>';
       }
       const shipping = order.fulfillment === 'shipping';
+      if (order.payment_method === 'on_site') {
+        return progressList(['待取貨・現場付款', '已付款・已取貨'], order.status === 'picked_up' ? 1 : 0);
+      }
+      if (order.payment_method === 'cash_on_delivery') {
+        return progressList(['備貨中', '已寄出', '已送達・已付款'],
+          ({ preparing: 0, shipped: 1, delivered: 2 })[order.shipping_status] ?? 0);
+      }
       const steps = shipping
         ? ['待付款', '備貨中', '已寄出', '已送達']
         : ['待付款', '已付款・待取貨', '已取貨'];
       const current = order.status === 'pending_payment' ? 0
         : shipping ? ({ preparing: 1, shipped: 2, delivered: 3 })[order.shipping_status] ?? 1
         : ({ paid: 1, picked_up: 2 })[order.status] ?? 0;
+      return progressList(steps, current);
+    }
+
+    function progressList(steps, current) {
       return `<ol class="order-progress">${steps.map((step, index) => `
         <li class="${index < current ? 'complete' : index === current ? 'current' : ''}">
           <span>${esc(step)}</span>
@@ -137,13 +157,17 @@
                   : `超商取貨｜${esc(storeProviderName(o.store_provider))} ${esc(o.store_name || '')}${o.store_address ? `｜${esc(o.store_address)}` : ''}`}｜收件人 ${esc(o.recipient_name || '')} ${esc(o.recipient_phone || '')}｜運費 NT$${money(o.shipping_fee)}`
                 : `現場取貨：${o.event ? `${fmtDate(o.event.event_date)} ${esc(o.event.venue.name)}` : '—'}`
             }</span><br>
-            <strong>訂單合計 NT$${money(o.total_amount)}</strong> <span class="muted">${fmtDateTime(o.created_at)}</span>
+            <strong>訂單合計 NT$${money(o.total_amount)}</strong>
+            <span class="muted">｜${PAYMENT_METHOD_LABEL[o.payment_method] || '線上付款'}｜${fmtDateTime(o.created_at)}</span>
             ${o.pickup_code ? `<br>取貨碼 <span class="code">${esc(o.pickup_code)}</span>` : ''}
             ${orderProgress(o)}
           </span>
           <span class="actions">
-            ${o.status === 'pending_payment' ? paymentHtml(o.payment)
-              + `<button class="secondary" onclick="cancelOrder(${o.id})">取消訂單</button>` : ''}
+            ${o.status === 'pending_payment'
+              ? ((o.payment_method || 'online') === 'online' ? paymentHtml(o.payment) : '')
+                + (!o.shipping_status || o.shipping_status === 'preparing'
+                  ? `<button class="secondary" onclick="cancelOrder(${o.id})">取消訂單</button>` : '')
+              : ''}
           </span></li>`).join('')
         : emptyLi('還沒有訂單');
     }

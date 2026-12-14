@@ -151,6 +151,9 @@ public class BillingService {
         if (t.getPaymentStatus() == PaymentStatus.paid) throw conflict("這筆已經付款了");
         Order order = t.getOrder();
         if (order != null && order.getStatus() == OrderStatus.cancelled) throw conflict("訂單已取消，不能付款");
+        if (order != null && order.getPaymentMethod() != tw.gigradar.model.enums.PaymentMethod.online) {
+            throw conflict("這筆訂單選擇現場付款或貨到付款，不需要線上付款");
+        }
 
         // 模擬第三方金流回傳的交易編號
         t.setPaymentRef("MOCK-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
@@ -165,6 +168,18 @@ public class BillingService {
             t.setPaymentStatus(PaymentStatus.failed); // 失敗可以再付一次
         }
         return TransactionOut.from(t);
+    }
+
+    /** 現場付款／貨到付款：由表演者在取貨或送達時確認收款。prefix 是交易編號前綴（ONSITE / COD）。 */
+    @Transactional
+    public void collectOffline(Order order, String prefix) {
+        Transaction t = transactions.findByOrderId(order.getId())
+                .orElseThrow(() -> conflict("找不到這筆訂單的帳單"));
+        t.setPaymentRef(prefix + "-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
+        t.setPaymentStatus(PaymentStatus.paid);
+        t.setPaidAt(LocalDateTime.now());
+        order.setStatus(OrderStatus.paid);
+        notifications.notifyOfflinePaymentCollected(order);
     }
 
     private static Integer payerId(Transaction t) {

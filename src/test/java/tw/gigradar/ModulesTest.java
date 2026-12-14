@@ -897,4 +897,59 @@ class ModulesTest {
         send(admin, "/api/admin/events/" + eventId + "/hide", null, status().isOk());
         assertThat(fetch(null, url).get("upcoming_events").findValuesAsText("title")).doesNotContain("霧島樂隊 個人頁測試場");
     }
+
+    // ---------- 付款方式：線上／現場付款／貨到付款 ----------
+
+    @Test
+    void payOnSiteAtPickup() throws Exception {
+        int kirishima = idOf(fetch(null, "/api/performers"), "/name", "霧島樂隊");
+        int shirt = idOf(fetch(null, "/api/performers/" + kirishima + "/products"), "/name", "霧島 巡演 T-shirt");
+        int eventId = fetch(null, "/api/performers/" + kirishima + "/events").get(0).get("id").asInt();
+        List<Map<String, Object>> items = List.of(Map.of("product_id", shirt, "quantity", 1));
+
+        // 現場付款不能搭配寄送、貨到付款不能搭配現場取貨
+        send(audience, "/api/orders", Map.of("event_id", eventId, "payment_method", "cash_on_delivery", "items", items),
+                status().isBadRequest());
+        send(audience, "/api/orders", Map.of("fulfillment", "shipping", "delivery_method", "home_delivery",
+                "recipient_name", "小明", "recipient_phone", "0912345678", "shipping_address", "台北市測試路 1 號",
+                "payment_method", "on_site", "items", items), status().isBadRequest());
+
+        JsonNode order = send(audience, "/api/orders",
+                Map.of("event_id", eventId, "payment_method", "on_site", "items", items), status().isCreated());
+        assertThat(order.get("payment_method").asText()).isEqualTo("on_site");
+        assertThat(order.get("status").asText()).isEqualTo("pending_payment");
+        String code = order.get("pickup_code").asText();
+        assertThat(code).hasSize(8); // 還沒付款也拿得到取貨碼
+        // 不能走線上付款
+        send(audience, "/api/payments/" + order.at("/payment/id").asInt() + "/mock-pay", Map.of(),
+                status().isConflict());
+
+        assertThat(fetch(band, "/api/events/" + eventId + "/pickup-list").findValuesAsText("pickup_code")).contains(code);
+        JsonNode picked = send(band, "/api/orders/pickup", Map.of("pickup_code", code), status().isOk());
+        assertThat(picked.get("status").asText()).isEqualTo("picked_up");
+        assertThat(picked.at("/payment/payment_status").asText()).isEqualTo("paid");
+        assertThat(picked.at("/payment/payment_ref").asText()).startsWith("ONSITE-");
+    }
+
+    @Test
+    void cashOnDeliveryIsPaidWhenDelivered() throws Exception {
+        int kirishima = idOf(fetch(null, "/api/performers"), "/name", "霧島樂隊");
+        int shirt = idOf(fetch(null, "/api/performers/" + kirishima + "/products"), "/name", "霧島 巡演 T-shirt");
+        JsonNode order = send(audience, "/api/orders", Map.of("fulfillment", "shipping",
+                "delivery_method", "convenience_store", "store_provider", "seven_eleven", "store_name", "台北信義店",
+                "recipient_name", "小明", "recipient_phone", "0912345678", "payment_method", "cash_on_delivery",
+                "items", List.of(Map.of("product_id", shirt, "quantity", 1))), status().isCreated());
+        int id = order.get("id").asInt();
+        assertThat(order.get("payment_method").asText()).isEqualTo("cash_on_delivery");
+        assertThat(fetch(audience, "/api/me/notifications").findValuesAsText("message"))
+                .contains("周邊訂單 #" + id + " 已成功建立，商品送達時再付款（貨到付款）。");
+
+        // 未付款也能出貨；寄出後就不能取消
+        String url = "/api/me/merch/orders/" + id + "/shipping-status";
+        call(band, put(url), Map.of("status", "shipped"), status().isOk());
+        send(audience, "/api/orders/" + id + "/cancel", null, status().isConflict());
+        JsonNode delivered = call(band, put(url), Map.of("status", "delivered"), status().isOk());
+        assertThat(delivered.get("status").asText()).isEqualTo("paid");
+        assertThat(delivered.at("/payment/payment_ref").asText()).startsWith("COD-");
+    }
 }
