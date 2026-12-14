@@ -147,6 +147,7 @@
         const nextPage = new URLSearchParams(location.search).get("next");
         // 只接受固定的幾個回跳頁面，避免被帶到外部網址
         const safeNext = role === "audience" && nextPage === "merch" ? "merch.html"
+          : role === "audience" && nextPage === "checkout" ? "checkout.html"
           : nextPage === "index" ? "index.html" : null;
         location.href = redirectOverride || safeNext || ROLE_HOME[role] || "index.html";
       } catch (err) {

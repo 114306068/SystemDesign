@@ -1619,3 +1619,19 @@ button.small {
 .modal-performer-link:hover strong { text-decoration: underline; }
 .product-performer a { color: inherit; }
 .artist-hero ~ .panels .list a[target="_blank"] { white-space: nowrap; }
+
+
+/* ---------- 結帳頁 ---------- */
+.checkout-main { max-width: 1040px; margin: 0 auto; }
+.checkout-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 1.25rem; align-items: start; }
+.checkout-summary { position: sticky; top: 84px; }
+.checkout-summary > button { width: 100%; }
+.checkout-form label, .checkout-form select, .checkout-form input { width: 100%; }
+.checkout-empty, .checkout-done { display: flex; flex-direction: column; gap: .5rem; }
+.checkout-empty { align-items: flex-start; }
+.checkout-remove { min-height: 30px; padding: 0 .6rem; font-size: .8rem; }
+.shop-cart > #go-checkout { width: 100%; }
+@media (max-width: 820px) {
+  .checkout-layout { grid-template-columns: 1fr; }
+  .checkout-summary { position: static; }
+}

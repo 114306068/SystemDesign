@@ -262,11 +262,11 @@
   };
 
   const ALLOWED_PAGES = {
-    guest: ["login.html", "register.html", "merch.html", "artist.html"],
-    audience: ["index.html", "merch.html", "account.html", "artist.html"],
+    guest: ["login.html", "register.html", "merch.html", "checkout.html", "artist.html"],
+    audience: ["index.html", "merch.html", "checkout.html", "account.html", "artist.html"],
     performer: ["performer.html", "performer-profile.html", "slots.html", "artist.html"],
     venue: ["venue.html", "artist.html"],
-    admin: ["admin.html", "performer.html", "slots.html", "venue.html", "index.html", "merch.html", "account.html", "artist.html"]
+    admin: ["admin.html", "performer.html", "slots.html", "venue.html", "index.html", "merch.html", "checkout.html", "account.html", "artist.html"]
   };
 
   // 頁面分流：未登入只能在 login.html / register.html；已登入若停留在非該角色頁面則自動導向專屬首頁

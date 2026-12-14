@@ -56,6 +56,8 @@ const DASHBOARD = {
 };
 
 function navLink(nav, href, text) {
+  // nav.js 已經放了同一個連結就不要重複加（例如兩個「登入」）
+  if ([...nav.querySelectorAll('a')].some(a => a.getAttribute('href') === href)) return;
   const link = document.createElement('a');
   link.href = href;
   link.textContent = text;
