@@ -1,6 +1,7 @@
 package tw.gigradar;
 
 import java.util.Set;
+import java.util.TimeZone;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -22,6 +23,13 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 public class GigRadarApplication {
 
     static final Set<String> TASKS = Set.of("seed", "crawl", "export-schema");
+
+    /** 網站以台灣時間記錄所有時間（訂單、付款、通知…）。雲端主機預設是 UTC，不設定會慢 8 小時。 */
+    public static final String TIME_ZONE = "Asia/Taipei";
+
+    static {
+        TimeZone.setDefault(TimeZone.getTimeZone(TIME_ZONE));
+    }
 
     public static void main(String[] args) {
         SpringApplication app = new SpringApplication(GigRadarApplication.class);

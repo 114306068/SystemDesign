@@ -173,6 +173,14 @@ class ApiTest {
     }
 
     @Test
+    void recordsTimesInTaiwanTime() {
+        // 雲端主機是 UTC；網站啟動後一律用台灣時間，訂單與付款時間才不會慢 8 小時
+        assertThat(java.util.TimeZone.getDefault().getID()).isEqualTo(GigRadarApplication.TIME_ZONE);
+        java.time.LocalDateTime taipeiNow = java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Taipei"));
+        assertThat(java.time.Duration.between(taipeiNow, java.time.LocalDateTime.now()).abs().toMinutes()).isZero();
+    }
+
+    @Test
     void frontendIsServed() throws Exception {
         mvc.perform(get("/index.html")).andExpect(status().isOk());
         mvc.perform(get("/slots.html")).andExpect(status().isOk());

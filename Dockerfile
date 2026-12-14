@@ -13,6 +13,8 @@ FROM eclipse-temurin:21-jre
 WORKDIR /app
 COPY --from=build /app/target/*.jar app.jar
 # Render 免費方案記憶體 512MB，限制 JVM 使用量避免被系統砍掉
-ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -XX:+UseSerialGC -Xss512k"
+ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -XX:+UseSerialGC -Xss512k -Duser.timezone=Asia/Taipei"
+# 主機預設是 UTC，改用台灣時間（訂單、付款等時間才不會慢 8 小時）
+ENV TZ=Asia/Taipei
 EXPOSE 8000
 CMD ["java", "-jar", "app.jar"]
