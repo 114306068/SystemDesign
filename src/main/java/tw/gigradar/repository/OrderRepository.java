@@ -17,5 +17,14 @@ public interface OrderRepository extends JpaRepository<Order, Integer> {
 
     Optional<Order> findByPickupCode(String pickupCode);
 
+    /** 超過付款期限、還沒付款的線上付款訂單（舊訂單沒有付款方式，視為線上付款）。 */
+    @org.springframework.data.jpa.repository.Query("""
+            select o from Order o
+            where o.status = tw.gigradar.model.enums.OrderStatus.pending_payment
+              and (o.paymentMethod is null or o.paymentMethod = tw.gigradar.model.enums.PaymentMethod.online)
+              and o.createdAt < :createdBefore""")
+    List<Order> findExpiredUnpaidOnline(
+            @org.springframework.data.repository.query.Param("createdBefore") java.time.LocalDateTime createdBefore);
+
     boolean existsByPickupCode(String pickupCode);
 }

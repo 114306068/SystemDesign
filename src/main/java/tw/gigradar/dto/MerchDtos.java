@@ -80,7 +80,7 @@ public final class MerchDtos {
                            ShippingStatus shippingStatus, String recipientName, String recipientPhone,
                            ConvenienceStoreProvider storeProvider,
                            String shippingAddress, String storeName, String storeAddress,
-                           tw.gigradar.model.enums.PaymentMethod paymentMethod) {
+                           tw.gigradar.model.enums.PaymentMethod paymentMethod, LocalDateTime paymentDeadline) {
         public static OrderOut from(Order o, Transaction payment) {
             boolean paid = o.getStatus() == OrderStatus.paid || o.getStatus() == OrderStatus.picked_up;
             // 現場付款的訂單還沒付錢也要有取貨碼，到現場出示後當場付款
@@ -97,7 +97,7 @@ public final class MerchDtos {
                     TransactionOut.fromNullable(payment), o.getFulfillment().name(), o.getDeliveryMethod(),
                     o.getShippingFee() == null ? BigDecimal.ZERO : o.getShippingFee(), o.getShippingStatus(),
                     o.getRecipientName(), o.getRecipientPhone(), o.getStoreProvider(), o.getShippingAddress(),
-                    o.getStoreName(), o.getStoreAddress(), o.getPaymentMethod());
+                    o.getStoreName(), o.getStoreAddress(), o.getPaymentMethod(), o.getPaymentDeadline());
         }
     }
 }

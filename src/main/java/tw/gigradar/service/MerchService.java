@@ -306,15 +306,28 @@ public class MerchService {
         return orders.findByUserIdOrderByCreatedAtDescIdDesc(me.getId()).stream().map(this::toOut).toList();
     }
 
-    /** 未付款的訂單可以取消，庫存補回去。 */
+    /** 未付款的訂單可以取消，庫存補回去。貨到付款下單後就不能取消。 */
     public OrderOut cancelOrder(AppUserDetails me, Integer orderId) {
         Order order = orders.findById(orderId)
                 .filter(o -> o.getUser().getId().equals(me.getId()))
                 .orElseThrow(() -> notFound("找不到這筆訂單"));
         if (order.getStatus() != OrderStatus.pending_payment) throw conflict("只有尚未付款的訂單可以取消");
-        if (order.getShippingStatus() != null && order.getShippingStatus() != ShippingStatus.preparing) {
-            throw conflict("商品已經寄出，不能取消訂單");
-        }
+        if (order.getPaymentMethod() == PaymentMethod.cash_on_delivery) throw conflict("貨到付款的訂單下單後就不能取消");
+        cancelAndRestock(order);
+        return toOut(order);
+    }
+
+    /** 線上付款超過期限還沒付款的訂單自動取消，回傳取消了幾筆。 */
+    public int cancelExpiredUnpaidOrders(LocalDateTime now) {
+        List<Order> expired = orders.findExpiredUnpaidOnline(now.minus(Order.PAYMENT_WINDOW));
+        expired.forEach(order -> {
+            cancelAndRestock(order);
+            notifications.notifyOrderExpired(order);
+        });
+        return expired.size();
+    }
+
+    private void cancelAndRestock(Order order) {
         order.getItems().forEach(i -> {
             i.getProduct().setStock(i.getProduct().getStock() + i.getQuantity());
             if (i.getProductOptionId() != null) {
@@ -325,7 +338,6 @@ public class MerchService {
         });
         order.setStatus(OrderStatus.cancelled);
         transactions.findByOrderId(order.getId()).ifPresent(t -> t.setPaymentStatus(PaymentStatus.failed));
-        return toOut(order);
     }
 
     // ---------- 4.3 取貨 ----------

@@ -180,6 +180,7 @@
     async function loadOrders() {
       myOrders = await api('/api/me/orders');
       renderOrders();
+      tickDeadlines();
     }
 
     function renderOrders() {
@@ -206,8 +207,8 @@
           </span>
           <span class="actions">
             ${o.status === 'pending_payment'
-              ? ((o.payment_method || 'online') === 'online' ? paymentHtml(o.payment) : '')
-                + (!o.shipping_status || o.shipping_status === 'preparing'
+              ? ((o.payment_method || 'online') === 'online' ? deadlineHtml(o.payment_deadline) + paymentHtml(o.payment) : '')
+                + (o.payment_method !== 'cash_on_delivery'
                   ? `<button class="secondary" onclick="cancelOrder(${o.id})">取消訂單</button>` : '')
               : ''}
           </span></li>`).join('')

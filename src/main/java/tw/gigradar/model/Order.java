@@ -135,6 +135,16 @@ public class Order {
     public String getPickupCode() { return pickupCode; }
     public void setPickupCode(String pickupCode) { this.pickupCode = pickupCode; }
     public LocalDateTime getCreatedAt() { return createdAt; }
+
+    /** 線上付款、尚未付款的訂單要在這個時間前付款；其他訂單回傳 null。 */
+    public LocalDateTime getPaymentDeadline() {
+        boolean awaitingOnline = status == OrderStatus.pending_payment
+                && getPaymentMethod() == PaymentMethod.online && createdAt != null;
+        return awaitingOnline ? createdAt.plus(PAYMENT_WINDOW) : null;
+    }
+
+    /** 線上付款期限：下單後 20 分鐘 */
+    public static final java.time.Duration PAYMENT_WINDOW = java.time.Duration.ofMinutes(20);
     public LocalDateTime getPickedUpAt() { return pickedUpAt; }
     public void setPickedUpAt(LocalDateTime pickedUpAt) { this.pickedUpAt = pickedUpAt; }
     public List<OrderItem> getItems() { return items; }

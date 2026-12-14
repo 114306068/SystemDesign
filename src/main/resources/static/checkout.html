@@ -316,8 +316,9 @@
           $("done-text").textContent = `訂單 #${order.id} 已建立，付款方式為貨到付款。商品送達時再付款 ${amount}。`;
           $("payment-result").innerHTML = "";
         } else {
-          $("done-text").textContent = `訂單 #${order.id} 已建立，請使用下方模擬付款完成訂單。`;
-          $("payment-result").innerHTML = paymentHtml(order.payment);
+          $("done-text").textContent = `訂單 #${order.id} 已建立，請在 20 分鐘內使用下方模擬付款完成訂單，逾時會自動取消。`;
+          $("payment-result").innerHTML = `<p>${deadlineHtml(order.payment_deadline)}</p>${paymentHtml(order.payment)}`;
+          tickDeadlines();
         }
         $("done-state").hidden = false;
         $("status").hidden = true;

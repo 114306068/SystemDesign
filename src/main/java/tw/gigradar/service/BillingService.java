@@ -154,6 +154,9 @@ public class BillingService {
         if (order != null && order.getPaymentMethod() != tw.gigradar.model.enums.PaymentMethod.online) {
             throw conflict("這筆訂單選擇現場付款或貨到付款，不需要線上付款");
         }
+        if (order != null && order.getPaymentDeadline() != null && LocalDateTime.now().isAfter(order.getPaymentDeadline())) {
+            throw conflict("已超過 20 分鐘付款期限，訂單會自動取消，請重新下單");
+        }
 
         // 模擬第三方金流回傳的交易編號
         t.setPaymentRef("MOCK-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());

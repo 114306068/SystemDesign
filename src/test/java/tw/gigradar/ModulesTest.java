@@ -518,7 +518,7 @@ class ModulesTest {
         assertThat(order.get("store_name").asText()).isEqualTo("台北示範店");
         assertThat(order.get("store_address").isNull()).isTrue();
         assertThat(fetch(audience, "/api/me/orders").findValuesAsText("store_provider")).contains("family_mart");
-        String orderCreatedMessage = "周邊訂單 #" + order.get("id").asInt() + " 已成功建立，請完成模擬付款。";
+        String orderCreatedMessage = "周邊訂單 #" + order.get("id").asInt() + " 已成功建立，請在 20 分鐘內完成模擬付款，逾時會自動取消。";
         assertThat(fetch(audience, "/api/me/notifications").findValuesAsText("message"))
                 .contains(orderCreatedMessage);
         assertThat(fetch(band, "/api/me/notifications").findValuesAsText("message"))
@@ -944,12 +944,61 @@ class ModulesTest {
         assertThat(fetch(audience, "/api/me/notifications").findValuesAsText("message"))
                 .contains("周邊訂單 #" + id + " 已成功建立，商品送達時再付款（貨到付款）。");
 
-        // 未付款也能出貨；寄出後就不能取消
+        // 貨到付款下單後就不能取消；未付款也能出貨
+        send(audience, "/api/orders/" + id + "/cancel", null, status().isConflict());
         String url = "/api/me/merch/orders/" + id + "/shipping-status";
         call(band, put(url), Map.of("status", "shipped"), status().isOk());
-        send(audience, "/api/orders/" + id + "/cancel", null, status().isConflict());
         JsonNode delivered = call(band, put(url), Map.of("status", "delivered"), status().isOk());
         assertThat(delivered.get("status").asText()).isEqualTo("paid");
         assertThat(delivered.at("/payment/payment_ref").asText()).startsWith("COD-");
+    }
+
+    // ---------- 線上付款 20 分鐘期限 ----------
+
+    @Autowired
+    private tw.gigradar.service.MerchService merchService;
+
+    @Test
+    void unpaidOnlineOrderIsCancelledAfterTwentyMinutes() throws Exception {
+        int kirishima = idOf(fetch(null, "/api/performers"), "/name", "霧島樂隊");
+        String productsUrl = "/api/performers/" + kirishima + "/products";
+        int shirt = idOf(fetch(null, productsUrl), "/name", "霧島 巡演 T-shirt");
+        int eventId = fetch(null, "/api/performers/" + kirishima + "/events").get(0).get("id").asInt();
+        List<Map<String, Object>> items = List.of(Map.of("product_id", shirt, "quantity", 2));
+        int stockBefore = idStock(fetch(null, productsUrl), shirt);
+
+        JsonNode online = send(audience, "/api/orders", Map.of("event_id", eventId, "items", items), status().isCreated());
+        JsonNode onSite = send(audience, "/api/orders",
+                Map.of("event_id", eventId, "payment_method", "on_site", "items", items), status().isCreated());
+        java.time.LocalDateTime created = java.time.LocalDateTime.parse(online.get("created_at").asText());
+        assertThat(java.time.LocalDateTime.parse(online.get("payment_deadline").asText()))
+                .isEqualTo(created.plusMinutes(20));
+        assertThat(onSite.get("payment_deadline").isNull()).isTrue(); // 現場付款沒有線上付款期限
+        assertThat(idStock(fetch(null, productsUrl), shirt)).isEqualTo(stockBefore - 4);
+
+        // 還沒到期不會取消
+        merchService.cancelExpiredUnpaidOrders(created.plusMinutes(19));
+        assertThat(orderStatus(online.get("id").asInt())).isEqualTo("pending_payment");
+
+        // 超過 20 分鐘：線上付款訂單自動取消、補回庫存；現場付款訂單不受影響
+        assertThat(merchService.cancelExpiredUnpaidOrders(created.plusMinutes(21))).isGreaterThanOrEqualTo(1);
+        assertThat(orderStatus(online.get("id").asInt())).isEqualTo("cancelled");
+        assertThat(orderStatus(onSite.get("id").asInt())).isEqualTo("pending_payment");
+        assertThat(idStock(fetch(null, productsUrl), shirt)).isEqualTo(stockBefore - 2);
+        assertThat(fetch(audience, "/api/me/notifications").findValuesAsText("message"))
+                .contains("周邊訂單 #" + online.get("id").asInt() + " 超過 20 分鐘未完成付款，已自動取消。");
+        send(audience, "/api/payments/" + online.at("/payment/id").asInt() + "/mock-pay", Map.of(), status().isConflict());
+    }
+
+    private String orderStatus(int orderId) throws Exception {
+        for (JsonNode o : fetch(audience, "/api/me/orders")) {
+            if (o.get("id").asInt() == orderId) return o.get("status").asText();
+        }
+        throw new AssertionError("找不到訂單 " + orderId);
+    }
+
+    private static int idStock(JsonNode products, int productId) {
+        for (JsonNode p : products) if (p.get("id").asInt() == productId) return p.get("stock").asInt();
+        throw new AssertionError("找不到商品 " + productId);
     }
 }

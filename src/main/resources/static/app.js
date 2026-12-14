@@ -170,3 +170,34 @@ function onSubmit(formId, msgId, handler, okText) {
 }
 
 const emptyLi = text => `<li class="empty">${text}</li>`;
+
+
+// ---------- 線上付款期限倒數 ----------
+// payment_deadline 是台灣時間、不帶時區，補上 +08:00 再換算
+function deadlineTime(iso) {
+  return iso ? new Date(String(iso).slice(0, 19) + '+08:00').getTime() : NaN;
+}
+
+function deadlineHtml(iso) {
+  if (!iso) return '';
+  const t = new Date(deadlineTime(iso));
+  const hhmm = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+  return `<span class="pay-deadline" data-deadline="${esc(iso)}">請於 ${hhmm} 前付款，剩 <b>--:--</b></span>`;
+}
+
+function tickDeadlines() {
+  document.querySelectorAll('.pay-deadline[data-deadline]').forEach(el => {
+    const left = Math.floor((deadlineTime(el.dataset.deadline) - Date.now()) / 1000);
+    if (left > 0) {
+      el.querySelector('b').textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+      el.classList.toggle('urgent', left < 180);
+      return;
+    }
+    // 逾期：停用同一張卡片裡的付款按鈕
+    el.removeAttribute('data-deadline');
+    el.classList.add('expired');
+    el.textContent = '已超過 20 分鐘付款期限，訂單將自動取消';
+    el.closest('li, .checkout-done')?.querySelectorAll('button[onclick^="payNow"]').forEach(b => { b.disabled = true; });
+  });
+}
+setInterval(tickDeadlines, 1000);
