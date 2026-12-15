@@ -95,10 +95,11 @@ public class AuthController {
     @Operation(summary = "忘記密碼：寄出重設密碼連結")
     public Map<String, Object> forgotPassword(@Valid @RequestBody PasswordResetRequest req) {
         // 在背景寄信：有註冊和沒註冊的 Email 回應時間一樣，也不會讓使用者等 SMTP
-        accounts.requestPasswordReset(req.email()).ifPresent(token -> {
+        accounts.requestPasswordReset(req.email()).ifPresentOrElse(token -> {
             User user = accounts.getByEmail(req.email());
             java.util.concurrent.CompletableFuture.runAsync(() -> emailVerification.sendPasswordReset(user, token));
-        });
+        }, () -> org.slf4j.LoggerFactory.getLogger(AuthController.class)
+                .info("[忘記密碼] 沒有寄信：Email 未註冊或 1 分鐘內剛寄過（{}）", maskEmail(req.email())));
         // 不管 Email 有沒有註冊都回一樣的訊息，避免被用來查哪些 Email 有帳號
         return Map.of("requested", true,
                 "message", "如果這個 Email 有註冊，我們已寄出重設密碼連結，請在 30 分鐘內到信箱點擊連結。");
@@ -115,6 +116,12 @@ public class AuthController {
     public Map<String, Object> resetPassword(@Valid @RequestBody PasswordReset req) {
         accounts.resetPassword(req.token(), req.newPassword());
         return Map.of("reset", true, "message", "密碼已重設，請用新密碼登入");
+    }
+
+    private static String maskEmail(String email) {
+        String e = email == null ? "" : email.strip();
+        int at = e.indexOf('@');
+        return at <= 0 ? "***" : e.charAt(0) + "***" + e.substring(at);
     }
 
     /** 驗證帳密，成功就把登入狀態存進 Session。 */
