@@ -54,7 +54,11 @@ public class EventController {
 
     public record EventCreate(
             @NotBlank(message = "請輸入演出名稱") String title,
-            @NotNull(message = "請選擇演出場館") @JsonAlias({"venue_id", "venueId"}) Integer venueId,
+            @JsonAlias({"venue_id", "venueId"}) Integer venueId,
+            // 選「其他」時自己輸入的場館：venueId 留空，填名稱與地區
+            @JsonAlias({"custom_venue_name", "customVenueName"}) String customVenueName,
+            @JsonAlias({"custom_venue_district", "customVenueDistrict"}) String customVenueDistrict,
+            @JsonAlias({"custom_venue_address", "customVenueAddress"}) String customVenueAddress,
             @NotNull(message = "請選擇演出日期") @JsonAlias({"event_date", "eventDate"}) LocalDate eventDate,
             @NotNull(message = "請輸入開演時間") @JsonAlias({"start_time", "startTime"}) LocalTime startTime,
             String category,
@@ -117,8 +121,7 @@ public class EventController {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "只有主辦方 / 表演者帳號可以發布演出");
         }
 
-        Venue venue = venues.findById(req.venueId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "找不到指定的演出場館"));
+        Venue venue = resolveVenue(req);
 
         Event event = new Event(
                 req.title().trim(),
@@ -147,5 +150,40 @@ public class EventController {
         } catch (DataIntegrityViolationException e) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "該場館在此日期與時間已有演出排程，請調整時間");
         }
+    }
+
+    /** 從清單選的場館直接用；選「其他」時同名場館沿用，沒有就新增一個未認領的場館。 */
+    private Venue resolveVenue(EventCreate req) {
+        if (req.venueId() != null) {
+            return venues.findById(req.venueId())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "找不到指定的演出場館"));
+        }
+        String name = req.customVenueName() == null ? "" : req.customVenueName().trim();
+        String district = req.customVenueDistrict() == null ? "" : req.customVenueDistrict().trim();
+        String address = req.customVenueAddress() == null ? "" : req.customVenueAddress().trim();
+        if (name.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "請選擇演出場館，或輸入其他場館名稱");
+        }
+        if (name.length() > 150) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "場館名稱最多 150 個字");
+        }
+        var existing = venues.findFirstByNameIgnoreCase(name);
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+        if (district.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "請選擇新場館所在地區");
+        }
+        if (district.length() > 20) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "地區名稱最多 20 個字");
+        }
+        if (address.length() > 255) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "場館地址最多 255 個字");
+        }
+        Venue created = new Venue(name, district);
+        if (!address.isEmpty()) {
+            created.setAddress(address);
+        }
+        return venues.saveAndFlush(created);
     }
 }

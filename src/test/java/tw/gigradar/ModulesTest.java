@@ -448,6 +448,35 @@ class ModulesTest {
     }
 
     @Test
+    void publishEventAtCustomVenue() throws Exception {
+        String date = LocalDate.now().plusDays(40).toString();
+        // 選「其他」但沒填名稱或地區 → 擋下
+        send(band, "/api/events", Map.of("title", "自訂場館測試", "event_date", date, "start_time", "20:00"),
+                status().isBadRequest());
+        send(band, "/api/events", Map.of("title", "自訂場館測試", "custom_venue_name", "小地方展演空間",
+                "event_date", date, "start_time", "20:00"), status().isBadRequest());
+
+        // 清單沒有的場館 → 新增一個場館，之後場館清單也看得到
+        JsonNode created = send(band, "/api/events", Map.of("title", "自訂場館測試",
+                "custom_venue_name", "小地方展演空間", "custom_venue_district", "中正區",
+                "custom_venue_address", "台北市中正區八德路一段1號",
+                "event_date", date, "start_time", "20:00"), status().isCreated());
+        assertThat(created.at("/venue/name").asText()).isEqualTo("小地方展演空間");
+        int newVenueId = created.at("/venue/id").asInt();
+        assertThat(fetch(null, "/api/venues").findValuesAsText("name")).contains("小地方展演空間");
+
+        // 再輸入同名場館 → 沿用同一個，不會重複新增
+        JsonNode again = send(band, "/api/events", Map.of("title", "自訂場館第二場",
+                "custom_venue_name", "小地方展演空間", "event_date", date, "start_time", "21:30"), status().isCreated());
+        assertThat(again.at("/venue/id").asInt()).isEqualTo(newVenueId);
+
+        // 觀眾不能發布
+        send(audience, "/api/events", Map.of("title", "x", "custom_venue_name", "觀眾亂加的場館",
+                "custom_venue_district", "大安區", "event_date", date, "start_time", "20:00"), status().isForbidden());
+        assertThat(fetch(null, "/api/venues").findValuesAsText("name")).doesNotContain("觀眾亂加的場館");
+    }
+
+    @Test
     void performerSalesStayScoped() throws Exception {
         JsonNode sales = fetch(band, "/api/me/merch/sales");
         assertThat(sales.get("items_sold").asInt()).isEqualTo(2);

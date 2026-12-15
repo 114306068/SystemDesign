@@ -20,4 +20,6 @@ public interface VenueRepository extends JpaRepository<Venue, Integer> {
     List<Venue> findByClaimStatusOrderByIdAsc(ClaimStatus status);
 
     boolean existsByName(String name);
+
+    java.util.Optional<Venue> findFirstByNameIgnoreCase(String name);
 }

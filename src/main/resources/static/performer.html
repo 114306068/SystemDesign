@@ -30,6 +30,24 @@
           <label>演出場館
             <select id="ev-venue" required></select>
           </label>
+          <div class="stack" id="ev-custom-venue" hidden>
+            <label>場館名稱
+              <input id="ev-custom-venue-name" maxlength="150" placeholder="例如：小地方展演空間">
+            </label>
+            <label>所在地區
+              <select id="ev-custom-venue-district">
+                <option value="">請選擇地區</option>
+                <option>中正區</option><option>大同區</option><option>中山區</option><option>松山區</option>
+                <option>大安區</option><option>萬華區</option><option>信義區</option><option>士林區</option>
+                <option>北投區</option><option>內湖區</option><option>南港區</option><option>文山區</option>
+                <option>其他地區</option>
+              </select>
+            </label>
+            <label>場館地址（選填）
+              <input id="ev-custom-venue-address" maxlength="255" placeholder="例如：台北市中正區八德路一段1號">
+            </label>
+            <p class="muted">清單裡找不到的場館可以自己新增；如果名稱和已有場館相同，會直接使用那個場館。</p>
+          </div>
           <label>演出日期
             <input type="date" id="ev-date" required>
           </label>
@@ -738,16 +756,30 @@
       eventsViewEl.hidden = currentTab === "merch";
       merchViewEl.hidden = currentTab !== "merch";
 
-      const venues = await api("/api/venues").catch(() => []);
-      document.getElementById("ev-venue").innerHTML =
-        Array.isArray(venues) && venues.length > 0
-          ? venues
-              .map((v) => `<option value="${v.id}">${escapeHtml(v.name)}（${escapeHtml(v.district || "")}）</option>`)
-              .join("")
-          : '<option value="">尚無可用場館</option>';
+      await reloadVenueOptions();
 
       await loadEventsData();
       if (currentTab === "merch") await loadMerchDashboard();
+    }
+
+    const venueSelectEl = document.getElementById("ev-venue");
+    const customVenueEl = document.getElementById("ev-custom-venue");
+    function toggleCustomVenue() {
+      const isOther = venueSelectEl.value === "other";
+      customVenueEl.hidden = !isOther;
+      document.getElementById("ev-custom-venue-name").required = isOther;
+      document.getElementById("ev-custom-venue-district").required = isOther;
+    }
+    venueSelectEl.addEventListener("change", toggleCustomVenue);
+    async function reloadVenueOptions() {
+      const venues = await api("/api/venues").catch(() => []);
+      venueSelectEl.innerHTML =
+        (Array.isArray(venues)
+          ? venues
+              .map((v) => `<option value="${v.id}">${escapeHtml(v.name)}（${escapeHtml(v.district || "")}）</option>`)
+              .join("")
+          : "") + '<option value="other">其他（自己輸入場館）</option>';
+      toggleCustomVenue();
     }
 
     categoryEl.addEventListener("change", () => {
@@ -762,7 +794,10 @@
           method: "POST",
           body: JSON.stringify({
             title: document.getElementById("ev-title").value.trim(),
-            venueId: Number(document.getElementById("ev-venue").value),
+            venueId: venueSelectEl.value === "other" ? null : Number(venueSelectEl.value),
+            customVenueName: venueSelectEl.value === "other" ? document.getElementById("ev-custom-venue-name").value.trim() : null,
+            customVenueDistrict: venueSelectEl.value === "other" ? document.getElementById("ev-custom-venue-district").value : null,
+            customVenueAddress: venueSelectEl.value === "other" ? (document.getElementById("ev-custom-venue-address").value.trim() || null) : null,
             eventDate: document.getElementById("ev-date").value,
             startTime: document.getElementById("ev-time").value,
             category: categoryEl.value,
@@ -773,8 +808,11 @@
         });
         msg.className = "msg ok";
         msg.textContent = "已成功上架演出資訊！";
+        const usedCustomVenue = venueSelectEl.value === "other";
         e.target.reset();
         renderGenreOptions(categoryEl.value);
+        if (usedCustomVenue) await reloadVenueOptions();
+        toggleCustomVenue();
         await loadEventsData();
       } catch (err) {
         msg.className = "msg error";
