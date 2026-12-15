@@ -11,13 +11,13 @@ color-scheme: light;
 --muted: #6b665c;
 --line: #ddd6c8;
 --line-strong: #b5ac9b;
---primary: #d9381e;
---primary-strong: #b52c15;
+--primary: #8e1b3a;
+--primary-strong: #6e1229;
 --violet: #1f3a5f;
---gradient: linear-gradient(0deg, #d9381e, #d9381e);
+--gradient: linear-gradient(0deg, #8e1b3a, #8e1b3a);
 --glow: 4px 4px 0 #141414;
---accent: #d9381e;
---accent-bg: #fbe3da;
+--accent: #8e1b3a;
+--accent-bg: #f6e1e7;
 --info: #1f5fa8;
 --info-strong: #164a85;
 --info-bg: #e3ecf7;
@@ -1734,7 +1734,7 @@ button.small {
 
 /* =====================================================================
    淺色海報風：共用元件（放在最後，蓋過前面的設定）
-   米白紙張底、近黑粗體字、橘紅主色；卡片像票根，滑過時出現黑色實心陰影
+   米白紙張底、近黑粗體字、深酒紅主色；卡片像票根，滑過時出現黑色實心陰影
    ===================================================================== */
 body {
   background: var(--bg);
@@ -1787,13 +1787,13 @@ input::placeholder, textarea::placeholder { color: #9a9488; }
 input:focus, select:focus, textarea:focus {
   outline: none;
   border-color: var(--ink) !important;
-  box-shadow: 0 0 0 3px rgba(217, 56, 30, 0.25) !important;
+  box-shadow: 0 0 0 3px rgba(142, 27, 58, 0.25) !important;
 }
 input[readonly] { background: var(--surface-2) !important; color: var(--muted) !important; }
 input[type="checkbox"], input[type="radio"] { accent-color: var(--primary); }
 label { font-weight: 700; color: var(--ink-secondary); }
 
-/* 按鈕：主要是橘紅實心，次要是黑框 */
+/* 按鈕：主要是深酒紅實心，次要是黑框 */
 button, .btn-primary {
   background: var(--primary);
   color: #fff;
@@ -1864,7 +1864,7 @@ button.secondary:hover:not(:disabled) {
   border-right: 2px dashed var(--bg);
   text-align: center;
 }
-.gig-stub .stub-month { font-size: 0.78rem; font-weight: 800; letter-spacing: 0.12em; color: #ff8a6b; }
+.gig-stub .stub-month { font-size: 0.78rem; font-weight: 800; letter-spacing: 0.12em; color: #f2a3b8; }
 .gig-stub .stub-day { font-size: 2.3rem; font-weight: 900; line-height: 1; letter-spacing: -0.04em; }
 .gig-stub .stub-week { font-size: 0.78rem; font-weight: 700; color: #cfc9bd; }
 .gig-stub .stub-time {
@@ -1930,7 +1930,7 @@ table.report td, table.report th { border-color: var(--line) !important; }
   color: #fff;
 }
 .hero::after {
-  /* 右側的大圓：像海報上的唱片／舞台燈 */
+  /* 右側的大圓：像海報上的唱片／舞台燈（深酒紅） */
   content: "";
   position: absolute;
   right: -90px;
@@ -1947,7 +1947,7 @@ table.report td, table.report th { border-color: var(--line) !important; }
   font-size: 0.8rem;
   font-weight: 800;
   letter-spacing: 0.28em;
-  color: #ff8a6b;
+  color: #f2a3b8;
 }
 .hero h2 {
   position: relative;
@@ -1995,7 +1995,7 @@ table.report td, table.report th { border-color: var(--line) !important; }
   color: #fff;
 }
 .shop-hero h1, .shop-hero h2 { color: #fff; }
-.shop-hero .auth-eyebrow { color: #ff8a6b; }
+.shop-hero .auth-eyebrow { color: #f2a3b8; }
 .shop-hero p, .shop-hero label, .shop-hero .muted { color: #d6d0c4; }
 
 /* 手機：頂端黑色橫欄不要跟著捲動（角色切換會換好幾行，固定住會擋掉四分之一畫面）；
