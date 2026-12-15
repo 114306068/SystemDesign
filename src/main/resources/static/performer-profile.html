@@ -49,9 +49,27 @@
       <p id="profile-msg" class="msg"></p>
     </section>
 
+    <section id="claim-panel" class="panel" hidden>
+      <h2>表演者認領審核</h2>
+      <p id="claim-state"></p>
+      <p class="muted">認領平台上已有的表演者需要管理者審核，避免有人冒用別人的名義。審核需要：帳號 Email 已驗證、已上傳認領證明。</p>
+      <form id="claim-proof-form" class="stack">
+        <label>認領證明文件
+          <input type="file" id="claim-proof-file" accept=".pdf,.jpg,.jpeg,.png" required>
+          <small class="muted">例如官方 Instagram／Facebook 帳號後台截圖、經紀合約、演出合約；PDF 或圖片，不超過 10 MB</small>
+        </label>
+        <label>補充說明（選填）
+          <textarea id="claim-proof-note" rows="3" maxlength="500" placeholder="例如：我是樂團主唱，官方 IG 是 @xxx，可以私訊確認"></textarea>
+        </label>
+        <button type="submit" id="claim-proof-submit">上傳證明並送審</button>
+      </form>
+      <p id="claim-msg" class="msg"></p>
+      <button type="button" class="secondary" id="claim-cancel">取消這次認領，改認領別的或建立新的</button>
+    </section>
+
     <section id="setup-panel" class="panel" hidden>
       <h2>建立主辦方資料</h2>
-      <p class="muted">建立新表演者，或認領平台上尚未有人管理的表演者。</p>
+      <p class="muted">建立新表演者（馬上可以使用），或認領平台上尚未有人管理的表演者（要上傳證明、等管理者審核）。</p>
       <form id="setup-form" class="stack">
         <label>資料設定方式
           <select id="setup-mode">
@@ -109,6 +127,42 @@
       rows.append(row);
     }
 
+    function showClaimPending(performer) {
+      setupPanel.hidden = true;
+      profilePanel.hidden = true;
+      $("claim-panel").hidden = false;
+      const rejected = performer.claim_status === "rejected";
+      const proof = performer.claim_proof_original_name;
+      $("claim-state").innerHTML = rejected
+        ? `你認領「<strong>${esc(performer.name)}</strong>」的申請<strong class="warn">未通過</strong>。可以補上新的證明重新送審，或取消改認領別的。`
+        : proof
+          ? `你認領「<strong>${esc(performer.name)}</strong>」的申請<strong>審核中</strong>，已上傳證明：${esc(proof)}。如需更換可以重新上傳。`
+          : `你已申請認領「<strong>${esc(performer.name)}</strong>」，請上傳認領證明，管理者才能開始審核。`;
+      $("claim-proof-submit").textContent = rejected ? "重新上傳並送審" : proof ? "更換證明" : "上傳證明並送審";
+      $("claim-proof-note").value = performer.claim_note || "";
+      $("profile-status").textContent = rejected ? "認領未通過審核。" : "認領審核中，通過後才能編輯公開資料、發布演出與上架周邊。";
+    }
+
+    function showPerformerOrClaim(performer) {
+      if (performer.claim_status && performer.claim_status !== "approved") {
+        showClaimPending(performer);
+      } else {
+        $("claim-panel").hidden = true;
+        showPerformer(performer);
+      }
+    }
+
+    async function showSetup() {
+      profilePanel.hidden = true;
+      $("claim-panel").hidden = true;
+      $("profile-status").textContent = "請先建立或認領表演者資料。";
+      setupPanel.hidden = false;
+      const performers = await api("/api/performers");
+      const select = $("setup-performer-id");
+      select.replaceChildren(new Option("請選擇表演者", ""));
+      performers.forEach(performer => select.add(new Option(performer.name, performer.id)));
+    }
+
     function showPerformer(performer) {
       $("profile-name").value = performer.name || "";
       $("profile-genre").value = performer.genre || "";
@@ -148,18 +202,13 @@
         return;
       }
       try {
-        showPerformer(await api("/api/me/performer"));
+        showPerformerOrClaim(await api("/api/me/performer"));
       } catch (error) {
         if (error.status !== 404) {
           $("profile-status").textContent = error.message;
           return;
         }
-        $("profile-status").textContent = "請先建立或認領表演者資料。";
-        setupPanel.hidden = false;
-        const performers = await api("/api/performers");
-        const select = $("setup-performer-id");
-        select.replaceChildren(new Option("請選擇表演者", ""));
-        performers.forEach(performer => select.add(new Option(performer.name, performer.id)));
+        await showSetup();
       }
     }
 
@@ -170,9 +219,12 @@
         ? { performer_id: Number($("setup-performer-id").value) }
         : { name: $("setup-name").value.trim(), genre: $("setup-genre").value.trim() || null };
       try {
-        showPerformer(await api("/api/me/performer", { method: "POST", body }));
+        const result = await api("/api/me/performer", { method: "POST", body });
+        showPerformerOrClaim(result);
         $("setup-msg").className = "msg ok";
-        $("setup-msg").textContent = "資料已建立，現在可以編輯簡介與社群連結。";
+        $("setup-msg").textContent = claimMode
+          ? "認領申請已送出，請上傳認領證明。"
+          : "資料已建立，現在可以編輯簡介與社群連結。";
       } catch (error) {
         $("setup-msg").className = "msg error";
         $("setup-msg").textContent = error.message;
@@ -194,6 +246,40 @@
         showMsg($("profile-msg"), "主辦方資料已儲存。", true);
       } catch (error) {
         showMsg($("profile-msg"), error.message);
+      }
+    });
+
+    $("claim-proof-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      const file = $("claim-proof-file").files[0];
+      if (!file) return;
+      const form = new FormData();
+      form.append("file", file);
+      form.append("note", $("claim-proof-note").value.trim());
+      try {
+        const res = await fetch("/api/me/performer/claim-proof", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "X-XSRF-TOKEN": csrfToken() },
+          body: form
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || "上傳失敗");
+        event.target.reset();
+        showClaimPending(data);
+        showMsg($("claim-msg"), "證明已上傳，等待管理者審核。", true);
+      } catch (error) {
+        showMsg($("claim-msg"), error.message);
+      }
+    });
+
+    $("claim-cancel").addEventListener("click", async () => {
+      if (!confirm("確定要取消這次認領嗎？已上傳的證明會一併移除。")) return;
+      try {
+        await api("/api/me/performer/claim", { method: "DELETE" });
+        await showSetup();
+      } catch (error) {
+        showMsg($("claim-msg"), error.message);
       }
     });
 

@@ -20,7 +20,7 @@
   <main>
     <h2 style="margin-bottom:.4rem">平台管理後台</h2>
     <nav class="admin-tabs" role="tablist">
-      <button type="button" class="admin-tab" data-tab="claims" role="tab">場地方申請審核</button>
+      <button type="button" class="admin-tab" data-tab="claims" role="tab">認領審核</button>
       <button type="button" class="admin-tab" data-tab="events" role="tab">演出資料修正</button>
       <button type="button" class="admin-tab" data-tab="billing" role="tab">營運報表與抽成</button>
     </nav>
@@ -30,6 +30,10 @@
       <h2>場地方申請審核</h2>
       <p class="muted">確認場地方的 Email 已驗證、場地技術規格表與證明文件正確後再核准。核准後才能發布可租借空檔。</p>
       <ul id="claims" class="list"></ul>
+
+      <h2 style="margin-top:1.5rem">表演者認領審核</h2>
+      <p class="muted">有人申請認領平台上已有的樂團／表演者。確認 Email 已驗證、證明文件可信（例如官方帳號後台截圖、經紀合約）再核准，避免冒名。</p>
+      <ul id="performer-claims" class="list"></ul>
     </section>
 
     <!-- 演出資料修正 -->
@@ -132,6 +136,7 @@
       showTab(new URLSearchParams(location.search).get('tab') || 'claims');
       loadReport();
       loadClaims();
+      loadPerformerClaims();
       loadRules();
       loadVenues();
       searchEvents(0);
@@ -184,6 +189,35 @@
           </span></li>`;
       }).join('')
         : emptyLi('目前沒有待審核的場地方申請');
+    }
+
+    async function loadPerformerClaims() {
+      const list = await api('/api/admin/performer-claims');
+      $('performer-claims').innerHTML = list.length ? list.map(c => {
+        const missing = [];
+        if (!c.email_verified) missing.push('Email 未驗證');
+        if (!c.proof_original_name) missing.push('未上傳認領證明');
+        return `
+        <li><span><strong>${esc(c.performer.name)}</strong>
+              <a href="artist.html?id=${c.performer.id}" target="_blank">公開頁 ↗</a><br>
+              <span class="muted">申請人：${esc(c.claimant_name)}　${esc(c.claimant_email)}
+              <br>Email：${c.email_verified ? '✅ 已驗證' : '<span class="warn">未驗證</span>'}
+              <br>認領證明：${c.proof_original_name
+                ? `<a href="/api/admin/performers/${c.performer.id}/claim-proof" target="_blank">${esc(c.proof_original_name)}</a>`
+                : '<span class="warn">尚未上傳（上傳後才能核准）</span>'}
+              ${c.claim_note ? `<br>說明：${esc(c.claim_note)}` : ''}</span></span>
+          <span class="actions">
+            <button onclick="decidePerformer(${c.performer.id}, 'approve')" ${missing.length ? `disabled title="${missing.join('、')}"` : ''}>核准</button>
+            <button class="secondary" onclick="decidePerformer(${c.performer.id}, 'reject')">駁回</button>
+          </span></li>`;
+      }).join('')
+        : emptyLi('目前沒有待審核的表演者認領');
+    }
+
+    async function decidePerformer(performerId, action) {
+      if (action === 'reject' && !confirm('確定要駁回這筆認領嗎？申請人可以補件後重新送審。')) return;
+      try { await api(`/api/admin/performers/${performerId}/${action}`, { method: 'POST' }); } catch (e) { alert(e.message); }
+      loadPerformerClaims();
     }
 
     async function decide(venueId, action) {

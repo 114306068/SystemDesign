@@ -201,7 +201,79 @@ class ModulesTest {
         int folk = idOf(fetch(null, "/api/performers"), "/name", "小島民謠社");
         JsonNode mine = send(newBand, "/api/me/performer", Map.of("performer_id", folk), status().isCreated());
         assertThat(mine.get("name").asText()).isEqualTo("小島民謠社");
+        assertThat(mine.get("claim_status").asText()).isEqualTo("pending");
         send(newBand, "/api/me/performer", Map.of("name", "第二團"), status().isConflict()); // 一個帳號一團
+
+        // 建立新的表演者不用審核，馬上可以用
+        MockHttpSession fresh = registerPerformer("fresh@demo.tw");
+        JsonNode created = send(fresh, "/api/me/performer", Map.of("name", "全新樂團"), status().isCreated());
+        assertThat(created.get("claim_status").asText()).isEqualTo("approved");
+    }
+
+    @Test
+    void performerClaimNeedsAdminApproval() throws Exception {
+        MockHttpSession claimant = registerPerformer("claimant@demo.tw");
+        int folk = idOf(fetch(null, "/api/performers"), "/name", "小島民謠社");
+        send(claimant, "/api/me/performer", Map.of("performer_id", folk), status().isCreated());
+
+        // 審核中：不能改公開資料、不能上架商品、不能申請檔期，公開頁也還不算已認領
+        call(claimant, put("/api/me/performer"), Map.of("name", "冒名改名", "social_links", List.of()),
+                status().isForbidden());
+        send(claimant, "/api/performers/" + folk + "/products", Map.of("name", "貼紙", "price", 50, "stock", 5),
+                status().isForbidden());
+        int slotId = fetch(null, "/api/slots").get(0).get("id").asInt();
+        send(claimant, "/api/slots/" + slotId + "/requests", applyForm("冒名專場"), status().isForbidden());
+        assertThat(fetch(null, "/api/performers/" + folk + "/profile").get("claimed").asBoolean()).isFalse();
+
+        // 別人不能同時申請同一團
+        MockHttpSession other = registerPerformer("other@demo.tw");
+        send(other, "/api/me/performer", Map.of("performer_id", folk), status().isConflict());
+
+        // 只有管理者能審；沒驗證 Email、沒上傳證明都不能核准
+        send(claimant, "/api/admin/performers/" + folk + "/approve", null, status().isForbidden());
+        assertThat(fetch(admin, "/api/admin/performer-claims").findValuesAsText("claimant_email"))
+                .contains("claimant@demo.tw");
+        send(admin, "/api/admin/performers/" + folk + "/approve", null, status().isConflict());
+        users.findByEmail("claimant@demo.tw").orElseThrow().setEmailVerified(true);
+        send(admin, "/api/admin/performers/" + folk + "/approve", null, status().isConflict());
+
+        // 先駁回一次，補件後回到審核中
+        send(admin, "/api/admin/performers/" + folk + "/reject", null, status().isOk());
+        assertThat(fetch(claimant, "/api/me/performer").get("claim_status").asText()).isEqualTo("rejected");
+        JsonNode resubmitted = uploadClaimProof(claimant, "官方 IG 後台截圖");
+        assertThat(resubmitted.get("claim_status").asText()).isEqualTo("pending");
+        assertThat(resubmitted.get("claim_proof_original_name").asText()).isEqualTo("ig-admin.png");
+        mvc.perform(get("/api/admin/performers/" + folk + "/claim-proof").session(admin)).andExpect(status().isOk());
+
+        send(admin, "/api/admin/performers/" + folk + "/approve", null, status().isOk());
+        assertThat(fetch(claimant, "/api/me/performer").get("claim_status").asText()).isEqualTo("approved");
+        assertThat(fetch(null, "/api/performers/" + folk + "/profile").get("claimed").asBoolean()).isTrue();
+        call(claimant, put("/api/me/performer"), Map.of("name", "小島民謠社", "bio", "本人", "social_links", List.of()),
+                status().isOk());
+        // 通過後不能再取消
+        call(claimant, delete("/api/me/performer/claim"), null, status().isConflict());
+    }
+
+    @Test
+    void performerCanCancelPendingClaim() throws Exception {
+        MockHttpSession claimant = registerPerformer("cancel@demo.tw");
+        int folk = idOf(fetch(null, "/api/performers"), "/name", "小島民謠社");
+        send(claimant, "/api/me/performer", Map.of("performer_id", folk), status().isCreated());
+        call(claimant, delete("/api/me/performer/claim"), null, status().isNoContent());
+        call(claimant, get("/api/me/performer"), null, status().isNotFound());
+        // 放掉之後別人可以申請
+        MockHttpSession other = registerPerformer("other2@demo.tw");
+        send(other, "/api/me/performer", Map.of("performer_id", folk), status().isCreated());
+    }
+
+    private JsonNode uploadClaimProof(MockHttpSession who, String note) throws Exception {
+        MockMultipartFile proof = new MockMultipartFile("file", "ig-admin.png", MediaType.IMAGE_PNG_VALUE,
+                new byte[] {(byte) 0x89, 'P', 'N', 'G'});
+        String body = mvc.perform(multipart("/api/me/performer/claim-proof").file(proof).param("note", note)
+                        .session(who).with(csrf()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        return json.readTree(body);
     }
 
     @Test

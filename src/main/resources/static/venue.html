@@ -21,8 +21,23 @@
     <div id="setup-venue-section" hidden style="max-width: 560px; margin: 0 auto;">
       <div class="panel">
         <h2>建立我的場地資訊</h2>
-        <p class="muted" style="margin-top: -0.25rem;">每個場地方帳號管理一個專屬場館。建立後由平台管理者審核，通過後即可發布可租借時段。</p>
+        <p class="muted" style="margin-top: -0.25rem;">每個場地方帳號管理一個專屬場館。平台上已經有你的場館（例如演出資訊裡出現過）就選「認領」，沒有就建立新的。送出後由平台管理者審核，通過後即可發布可租借時段。</p>
         <form class="stack" id="venue-create-form">
+          <label>設定方式
+            <select id="v-mode">
+              <option value="create">建立新的場館</option>
+              <option value="claim">認領平台上已有的場館</option>
+            </select>
+          </label>
+          <label id="v-claim-field" hidden>選擇要認領的場館
+            <select id="v-claim-id"></select>
+            <small class="muted">只列出還沒有場地方管理的場館。</small>
+          </label>
+          <label id="v-proof-field" hidden>場地證明文件（認領必填）
+            <input type="file" id="v-proof" accept=".pdf,.jpg,.jpeg,.png">
+            <small class="muted">證明你是這個場館的經營者，例如營業登記、租約或場館官方帳號後台截圖；PDF 或圖片，不超過 10 MB</small>
+          </label>
+          <div id="v-create-fields" class="stack">
           <label>場館名稱
             <input id="v-name" placeholder="例如：公館展演空間" required>
           </label>
@@ -44,6 +59,7 @@
           <label>容納人數
             <input type="number" id="v-cap" value="200" min="1" required>
           </label>
+          </div>
           <label>場地技術規格表（必填）
             <input type="file" id="v-tech-spec" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx" required>
             <small class="muted">舞台尺寸、音響燈光、器材清單等；PDF、圖片、Word 或 Excel，不超過 10 MB</small>
@@ -214,6 +230,49 @@
       return data;
     }
 
+    // 認領已有場館時上傳場地證明（multipart）
+    async function uploadVenueProof(venueId, file) {
+      if (!getCsrfToken()) {
+        await fetch("/api/health?t=" + Date.now(), { credentials: "same-origin", cache: "no-store" }).catch(() => {});
+      }
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch(`/api/me/venues/${venueId}/proof`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "X-XSRF-TOKEN": getCsrfToken() },
+        body: form
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || data.message || "場地證明文件上傳失敗");
+      return data;
+    }
+
+    // 建立／認領切換
+    const venueModeEl = document.getElementById("v-mode");
+    function updateVenueMode() {
+      const claim = venueModeEl.value === "claim";
+      document.getElementById("v-create-fields").hidden = claim;
+      document.getElementById("v-claim-field").hidden = !claim;
+      document.getElementById("v-proof-field").hidden = !claim;
+      document.getElementById("v-claim-id").required = claim;
+      document.getElementById("v-proof").required = claim;
+      ["v-name", "v-address", "v-cap"].forEach((id) => { document.getElementById(id).required = !claim; });
+    }
+    venueModeEl.addEventListener("change", updateVenueMode);
+    updateVenueMode();
+
+    async function loadClaimableVenues() {
+      const all = await api("/api/venues").catch(() => []);
+      const claimable = (Array.isArray(all) ? all : [])
+        .filter((v) => v.claim_status === "unclaimed" || v.claim_status === "rejected");
+      const select = document.getElementById("v-claim-id");
+      select.innerHTML = claimable.length
+        ? '<option value="">請選擇場館</option>' + claimable
+            .map((v) => `<option value="${v.id}">${esc(v.name)}（${esc(v.district || "")}）</option>`).join("")
+        : '<option value="">目前沒有可認領的場館</option>';
+    }
+
     // 上傳或更換場地技術規格表（multipart，不能用上面的 JSON api()）
     async function uploadTechSpec(venueId, file) {
       if (!getCsrfToken()) {
@@ -273,6 +332,7 @@
       if (!myVenue) {
         setupSection.hidden = false;
         manageSection.hidden = true;
+        await loadClaimableVenues();
         return;
       }
 
@@ -640,6 +700,25 @@
       try {
         const specFile = document.getElementById("v-tech-spec").files[0];
         if (!specFile) throw new Error("請上傳場地技術規格表。");
+        if (venueModeEl.value === "claim") {
+          const venueId = Number(document.getElementById("v-claim-id").value);
+          const proofFile = document.getElementById("v-proof").files[0];
+          if (!venueId) throw new Error("請選擇要認領的場館。");
+          if (!proofFile) throw new Error("請上傳場地證明文件。");
+          await api(`/api/venues/${venueId}/claim`, { method: "POST" });
+          try {
+            await uploadTechSpec(venueId, specFile);
+            await uploadVenueProof(venueId, proofFile);
+          } catch (fileErr) {
+            alert(fileErr.message + "。認領申請已送出，請在場地資訊卡重新上傳文件。");
+          }
+          msg.className = "msg ok";
+          msg.textContent = "認領申請已送出！管理者審核通過後即可管理這個場館。";
+          e.target.reset();
+          updateVenueMode();
+          await loadAll();
+          return;
+        }
         const created = await api("/api/venues", {
           method: "POST",
           body: {

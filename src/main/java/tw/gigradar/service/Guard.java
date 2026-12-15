@@ -36,8 +36,14 @@ public class Guard {
     /** 登入者認領的表演者。還沒認領就不能申請檔期、上架商品、買曝光。 */
     public Performer myPerformer(AppUserDetails me) {
         requireRole(me, UserRole.performer, "表演者");
-        return performers.findByUserId(me.getId())
-                .orElseThrow(() -> forbidden("請先到「表演者後台」建立或認領你的表演者資料"));
+        Performer performer = performers.findByUserId(me.getId())
+                .orElseThrow(() -> forbidden("請先到「主辦方資料」建立或認領你的表演者資料"));
+        switch (performer.effectiveClaimStatus()) {
+            case pending -> throw forbidden("你的表演者認領還在等管理者審核，通過後才能使用這個功能");
+            case rejected -> throw forbidden("你的表演者認領未通過審核，請到「主辦方資料」補件或改建立新的表演者");
+            default -> { }
+        }
+        return performer;
     }
 
     /** 登入者管理的場館（不論審核狀態），例如查看行事曆、標記不開放日。 */

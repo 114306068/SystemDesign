@@ -13,7 +13,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tw.gigradar.dto.ClaimRequests.PerformerSetup;
 import tw.gigradar.dto.ClaimRequests.VenueRegister;
-import tw.gigradar.dto.PerformerOut;
+import tw.gigradar.dto.MyPerformerOut;
+import tw.gigradar.dto.PerformerClaimOut;
 import tw.gigradar.dto.PerformerProfileUpdate;
 import tw.gigradar.dto.VenueClaimOut;
 import tw.gigradar.dto.VenueOut;
@@ -31,7 +32,7 @@ import org.springframework.web.multipart.MultipartFile;
  * D1 認領：爬蟲先建立表演者 / 場館（沒有帳號），之後由本人認領。
  *
  * <ul>
- *   <li>表演者：直接認領或建立新的（一個帳號一團）。</li>
+ *   <li>表演者：建立新的馬上生效；認領已有的要上傳證明 → pending → 管理者審核（一個帳號一團）。</li>
  *   <li>場館：場地方申請認領或登記新場館 → pending → 管理者審核 approved / rejected。
  *       通過後才能上架空檔（3.1）。</li>
  * </ul>
@@ -44,34 +45,56 @@ public class ClaimService {
     private final VenueRepository venues;
     private final UserRepository users;
     private final Guard guard;
+    private final NotifyService notify;
 
-    public ClaimService(PerformerRepository performers, VenueRepository venues, UserRepository users, Guard guard) {
+    public ClaimService(PerformerRepository performers, VenueRepository venues, UserRepository users, Guard guard,
+                        NotifyService notify) {
         this.performers = performers;
         this.venues = venues;
         this.users = users;
         this.guard = guard;
+        this.notify = notify;
     }
 
     // ---------- 表演者 ----------
 
     @Transactional(readOnly = true)
-    public PerformerOut myPerformer(AppUserDetails me) {
+    public MyPerformerOut myPerformer(AppUserDetails me) {
         guard.requireRole(me, UserRole.performer, "表演者");
-        return performers.findByUserId(me.getId()).map(PerformerOut::from)
+        return performers.findByUserId(me.getId()).map(MyPerformerOut::from)
                 .orElseThrow(() -> notFound("還沒有表演者資料"));
     }
 
-    public PerformerOut setupPerformer(AppUserDetails me, PerformerSetup req) {
+    /**
+     * 建立新的表演者：馬上生效。
+     * 認領平台上已有的表演者：先進入審核中，上傳證明、管理者核准後才能用這個名義發布與販售。
+     */
+    public MyPerformerOut setupPerformer(AppUserDetails me, PerformerSetup req) {
         guard.requireRole(me, UserRole.performer, "表演者");
-        if (performers.findByUserId(me.getId()).isPresent()) {
-            throw conflict("你已經有表演者資料了");
+        var existing = performers.findByUserId(me.getId());
+        if (existing.isPresent()) {
+            if (existing.get().effectiveClaimStatus() != ClaimStatus.rejected) {
+                throw conflict("你已經有表演者資料了");
+            }
+            // 被駁回的認領可以放掉，改認領或建立別的
+            existing.get().releaseClaim();
+            performers.flush();
         }
         Performer performer;
         if (req.performerId() != null) {
             performer = performers.findById(req.performerId()).orElseThrow(() -> notFound("找不到這個表演者"));
-            if (performer.getUser() != null) {
+            ClaimStatus status = performer.effectiveClaimStatus();
+            if (status == ClaimStatus.pending) {
+                throw conflict("這個表演者已經有人申請認領，正在審核中");
+            }
+            if (status == ClaimStatus.approved) {
                 throw conflict("這個表演者已經被其他帳號認領了");
             }
+            if (status == ClaimStatus.rejected) {
+                performer.releaseClaim(); // 別人被駁回的申請不擋新的申請
+                performers.flush();
+            }
+            performer.setClaimStatus(ClaimStatus.pending);
         } else {
             String name = req.name() == null ? "" : req.name().strip();
             if (name.isEmpty()) {
@@ -82,14 +105,14 @@ public class ClaimService {
             }
             String genre = req.genre() == null || req.genre().isBlank() ? null : req.genre().strip();
             performer = performers.save(new Performer(name, genre));
+            performer.setClaimStatus(ClaimStatus.approved);
         }
         performer.setUser(users.getReferenceById(me.getId()));
-        return PerformerOut.from(performer);
+        return MyPerformerOut.from(performer);
     }
 
-    public PerformerOut updatePerformerProfile(AppUserDetails me, PerformerProfileUpdate req) {
-        guard.requireRole(me, UserRole.performer, "表演者");
-        Performer performer = performers.findByUserId(me.getId()).orElseThrow(() -> notFound("還沒有表演者資料"));
+    public MyPerformerOut updatePerformerProfile(AppUserDetails me, PerformerProfileUpdate req) {
+        Performer performer = guard.myPerformer(me); // 認領通過審核才能改公開資料
         String name = req.name().strip();
         if (!performer.getName().equalsIgnoreCase(name) && performers.existsByName(name)) {
             throw conflict("已經有同名的表演者，請改用其他名稱");
@@ -102,7 +125,38 @@ public class ClaimService {
         performer.getSocialLinks().clear();
         performer.getSocialLinks().addAll(links);
         performer.setSocialUrl(links.isEmpty() ? null : links.get(0));
-        return PerformerOut.from(performer);
+        return MyPerformerOut.from(performer);
+    }
+
+    /** 上傳認領證明（例如官方社群帳號後台截圖、經紀合約），可附一段說明。被駁回後補件會重新送審。 */
+    public MyPerformerOut uploadPerformerClaimProof(AppUserDetails me, MultipartFile file, String note) {
+        guard.requireRole(me, UserRole.performer, "表演者");
+        Performer performer = performers.findByUserId(me.getId()).orElseThrow(() -> notFound("還沒有表演者資料"));
+        ClaimStatus status = performer.effectiveClaimStatus();
+        if (status != ClaimStatus.pending && status != ClaimStatus.rejected) {
+            throw conflict("這份表演者資料不需要審核");
+        }
+        String cleanNote = note == null ? null : note.strip();
+        if (cleanNote != null && cleanNote.length() > 500) {
+            throw badRequest("說明最多 500 個字");
+        }
+        StoredFile stored = storeVenueFile(file, "performer-claim-proofs", "認領證明文件", PROOF_EXTENSIONS);
+        performer.setClaimProofOriginalName(stored.originalName());
+        performer.setClaimProofStoragePath(stored.path());
+        performer.setClaimProofSubmittedAt(LocalDateTime.now());
+        performer.setClaimNote(cleanNote == null || cleanNote.isEmpty() ? null : cleanNote);
+        performer.setClaimStatus(ClaimStatus.pending);
+        return MyPerformerOut.from(performer);
+    }
+
+    /** 取消還沒通過的認領申請，之後可以改認領別的或自己建立。 */
+    public void cancelPerformerClaim(AppUserDetails me) {
+        guard.requireRole(me, UserRole.performer, "表演者");
+        Performer performer = performers.findByUserId(me.getId()).orElseThrow(() -> notFound("還沒有表演者資料"));
+        if (performer.isClaimApproved()) {
+            throw conflict("已通過審核的表演者資料不能取消");
+        }
+        performer.releaseClaim();
     }
 
     // ---------- 場館 ----------
@@ -239,5 +293,37 @@ public class ClaimService {
         }
         venue.setClaimStatus(approve ? ClaimStatus.approved : ClaimStatus.rejected);
         return VenueClaimOut.from(venue);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PerformerClaimOut> pendingPerformerClaims() {
+        return performers.findByClaimStatusOrderByIdAsc(ClaimStatus.pending).stream()
+                .map(PerformerClaimOut::from).toList();
+    }
+
+    public PerformerClaimOut decidePerformer(Integer performerId, boolean approve) {
+        Performer performer = performers.findById(performerId).orElseThrow(() -> notFound("找不到這個表演者"));
+        if (performer.effectiveClaimStatus() != ClaimStatus.pending) {
+            throw conflict("這個表演者目前沒有待審核的認領申請");
+        }
+        if (approve && !performer.getUser().isEmailVerified()) {
+            throw conflict("申請人尚未完成 Email 驗證，暫不能核准");
+        }
+        if (approve && performer.getClaimProofStoragePath() == null) {
+            throw conflict("申請人尚未上傳認領證明，暫不能核准");
+        }
+        performer.setClaimStatus(approve ? ClaimStatus.approved : ClaimStatus.rejected);
+        notify.notifyUserMessage(performer.getUser(), approve
+                ? "你認領「" + performer.getName() + "」的申請已通過，現在可以用這個名義發布演出與上架周邊。"
+                : "你認領「" + performer.getName() + "」的申請未通過，可以補上證明文件重新送審，或改建立新的表演者資料。");
+        return PerformerClaimOut.from(performer);
+    }
+
+    public Path performerClaimProofPath(Integer performerId) {
+        Performer performer = performers.findById(performerId).orElseThrow(() -> notFound("找不到這個表演者"));
+        if (performer.getClaimProofStoragePath() == null) {
+            throw notFound("這個表演者尚未上傳認領證明");
+        }
+        return Path.of(performer.getClaimProofStoragePath());
     }
 }

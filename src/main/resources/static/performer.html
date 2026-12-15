@@ -735,6 +735,14 @@
         try {
           const performer = await api("/api/me/performer");
           myPerformerId = performer.id;
+          if (performer.claim_status && performer.claim_status !== "approved") {
+            statusEl.innerHTML = performer.claim_status === "rejected"
+              ? `你認領「${escapeHtml(performer.name)}」的申請未通過審核，請到<a href="performer-profile.html">主辦方資料</a>補件或改建立新的表演者。`
+              : `你認領「${escapeHtml(performer.name)}」的申請正在等管理者審核，通過後才能發布演出與上架周邊。可到<a href="performer-profile.html">主辦方資料</a>查看進度。`;
+            eventsViewEl.hidden = true;
+            merchViewEl.hidden = true;
+            return;
+          }
         } catch (error) {
           if (error.status !== 404) {
             statusEl.textContent = error.message;

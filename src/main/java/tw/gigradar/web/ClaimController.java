@@ -9,7 +9,8 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import tw.gigradar.dto.ClaimRequests.PerformerSetup;
 import tw.gigradar.dto.ClaimRequests.VenueRegister;
-import tw.gigradar.dto.PerformerOut;
+import tw.gigradar.dto.MyPerformerOut;
+import tw.gigradar.dto.PerformerClaimOut;
 import tw.gigradar.dto.PerformerProfileUpdate;
 import tw.gigradar.dto.VenueClaimOut;
 import tw.gigradar.dto.VenueOut;
@@ -24,7 +25,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.multipart.MultipartFile;
 
-/** D1 認領：表演者 / 場館與帳號綁定，場館認領要管理者審核。 */
+/** D1 認領：表演者 / 場館與帳號綁定；認領已有的表演者與場館都要管理者審核。 */
 @RestController
 @RequestMapping("/api")
 @Tag(name = "認領與審核")
@@ -40,22 +41,37 @@ public class ClaimController {
 
     @GetMapping("/me/performer")
     @Operation(summary = "我的表演者資料（表演者帳號；還沒建立回 404）")
-    public PerformerOut myPerformer(@AuthenticationPrincipal AppUserDetails me) {
+    public MyPerformerOut myPerformer(@AuthenticationPrincipal AppUserDetails me) {
         return claims.myPerformer(me);
     }
 
     @PostMapping("/me/performer")
     @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "認領表演者（填 performer_id）或建立新的（填 name、genre）")
-    public PerformerOut setupPerformer(@AuthenticationPrincipal AppUserDetails me, @Valid @RequestBody PerformerSetup req) {
+    @Operation(summary = "申請認領表演者（填 performer_id，要管理者審核）或建立新的（填 name、genre）")
+    public MyPerformerOut setupPerformer(@AuthenticationPrincipal AppUserDetails me, @Valid @RequestBody PerformerSetup req) {
         return claims.setupPerformer(me, req);
     }
 
     @PutMapping("/me/performer")
     @Operation(summary = "修改自己的表演者名稱、風格、簡介與社群連結")
-    public PerformerOut updatePerformerProfile(@AuthenticationPrincipal AppUserDetails me,
-                                               @Valid @RequestBody PerformerProfileUpdate req) {
+    public MyPerformerOut updatePerformerProfile(@AuthenticationPrincipal AppUserDetails me,
+                                                 @Valid @RequestBody PerformerProfileUpdate req) {
         return claims.updatePerformerProfile(me, req);
+    }
+
+    @PostMapping(value = "/me/performer/claim-proof", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "上傳表演者認領證明（審核中或被駁回時），可附說明")
+    public MyPerformerOut uploadPerformerClaimProof(@AuthenticationPrincipal AppUserDetails me,
+                                                    @RequestParam("file") MultipartFile file,
+                                                    @RequestParam(value = "note", required = false) String note) {
+        return claims.uploadPerformerClaimProof(me, file, note);
+    }
+
+    @DeleteMapping("/me/performer/claim")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "取消還沒通過的表演者認領申請")
+    public void cancelPerformerClaim(@AuthenticationPrincipal AppUserDetails me) {
+        claims.cancelPerformerClaim(me);
     }
 
     // ---------- 場館 ----------
@@ -113,6 +129,30 @@ public class ClaimController {
     @Operation(summary = "駁回場館認領（管理者）")
     public VenueClaimOut reject(@PathVariable int venueId) {
         return claims.decide(venueId, false);
+    }
+
+    @GetMapping("/admin/performer-claims")
+    @Operation(summary = "待審核的表演者認領（管理者）")
+    public List<PerformerClaimOut> pendingPerformerClaims() {
+        return claims.pendingPerformerClaims();
+    }
+
+    @PostMapping("/admin/performers/{performerId}/approve")
+    @Operation(summary = "核准表演者認領（管理者）")
+    public PerformerClaimOut approvePerformer(@PathVariable int performerId) {
+        return claims.decidePerformer(performerId, true);
+    }
+
+    @PostMapping("/admin/performers/{performerId}/reject")
+    @Operation(summary = "駁回表演者認領（管理者）")
+    public PerformerClaimOut rejectPerformer(@PathVariable int performerId) {
+        return claims.decidePerformer(performerId, false);
+    }
+
+    @GetMapping("/admin/performers/{performerId}/claim-proof")
+    @Operation(summary = "管理者下載表演者認領證明")
+    public ResponseEntity<Resource> performerClaimProof(@PathVariable int performerId) {
+        return fileResponse(claims.performerClaimProofPath(performerId));
     }
 
     @GetMapping("/admin/venues/{venueId}/proof")

@@ -25,6 +25,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import tw.gigradar.dto.EventOut;
 import tw.gigradar.model.Event;
+import tw.gigradar.model.Performer;
 import tw.gigradar.model.Venue;
 import tw.gigradar.model.enums.EventSource;
 import tw.gigradar.repository.EventRepository;
@@ -143,7 +144,8 @@ public class EventController {
             event.setTicketUrl(req.ticketUrl().trim());
         }
         // 發布者有表演者資料就掛上去：觀眾預購周邊時，取貨場次要是這組表演者的演出
-        performers.findByUserId(me.getId()).ifPresent(p -> event.getPerformers().add(p));
+        performers.findByUserId(me.getId()).filter(Performer::isClaimApproved)
+                .ifPresent(p -> event.getPerformers().add(p));
 
         try {
             return EventOut.from(events.saveAndFlush(event));

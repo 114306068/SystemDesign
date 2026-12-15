@@ -50,7 +50,7 @@ public class PerformerProfileController {
         LocalDate today = LocalDate.now();
         return new PerformerProfileOut(
                 PerformerOut.from(p),
-                p.getUser() != null,
+                p.isClaimApproved(),
                 follows.countByTargetTypeAndPerformerId(FollowTarget.performer, p.getId()),
                 events.findUpcomingByPerformer(p.getId(), today).stream()
                         .filter(e -> !e.isHidden()).map(EventOut::from).toList(),
