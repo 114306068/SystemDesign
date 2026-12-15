@@ -1,6 +1,12 @@
 package tw.gigradar.service;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.time.Duration;
+import java.util.HexFormat;
+import java.util.Optional;
 import java.time.LocalDateTime;
 import java.util.Base64;
 import org.springframework.http.HttpStatus;
@@ -101,6 +107,12 @@ public class AccountService {
         user.setPasswordHash(passwordEncoder.encode(req.newPassword()));
     }
 
+    @Transactional(readOnly = true)
+    public User getByEmail(String email) {
+        return users.findByEmail(AppUserDetailsService.normalizeEmail(email))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "找不到這個帳號"));
+    }
+
     public boolean isEmailVerified(Integer userId) {
         return get(userId).isEmailVerified();
     }
@@ -133,6 +145,72 @@ public class AccountService {
         user.setEmailVerified(true);
         user.setEmailVerificationToken(null);
         user.setEmailVerificationExpiry(null);
+    }
+
+    // ---------- 忘記密碼 ----------
+
+    /** 重設連結 30 分鐘內有效 */
+    public static final Duration PASSWORD_RESET_WINDOW = Duration.ofMinutes(30);
+    /** 同一個帳號 1 分鐘內只寄一次，避免被拿來狂寄信 */
+    private static final Duration PASSWORD_RESET_COOLDOWN = Duration.ofMinutes(1);
+
+    /**
+     * 產生重設連結用的 token（只回傳給寄信用，資料庫只存雜湊）。
+     * Email 沒註冊、或 1 分鐘內剛寄過，回傳 empty；呼叫端一律回同樣的訊息，不透露 Email 有沒有註冊。
+     */
+    public Optional<String> requestPasswordReset(String email) {
+        User user = users.findByEmail(AppUserDetailsService.normalizeEmail(email)).orElse(null);
+        if (user == null) return Optional.empty();
+        LocalDateTime now = LocalDateTime.now();
+        if (user.getPasswordResetExpiry() != null
+                && user.getPasswordResetExpiry().minus(PASSWORD_RESET_WINDOW).plus(PASSWORD_RESET_COOLDOWN).isAfter(now)) {
+            return Optional.empty();
+        }
+        String token = randomToken();
+        user.setPasswordResetTokenHash(sha256(token));   // 新連結產生後，舊連結就失效
+        user.setPasswordResetExpiry(now.plus(PASSWORD_RESET_WINDOW));
+        return Optional.of(token);
+    }
+
+    /** 重設連結還能不能用（給重設頁面先檢查，免得填完才發現過期）。 */
+    @Transactional(readOnly = true)
+    public boolean isPasswordResetTokenValid(String token) {
+        return findByResetToken(token).isPresent();
+    }
+
+    /** 用重設連結設定新密碼；連結只能用一次。能收到信也代表 Email 是本人的，順便完成 Email 驗證。 */
+    public User resetPassword(String token, String newPassword) {
+        User user = findByResetToken(token)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "重設連結無效或已過期，請重新申請"));
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        user.setPasswordResetTokenHash(null);
+        user.setPasswordResetExpiry(null);
+        if (!user.isEmailVerified()) {
+            user.setEmailVerified(true);
+            user.setEmailVerificationToken(null);
+            user.setEmailVerificationExpiry(null);
+        }
+        return user;
+    }
+
+    private Optional<User> findByResetToken(String token) {
+        if (token == null || token.isBlank() || token.length() > 100) return Optional.empty();
+        return users.findByPasswordResetTokenHash(sha256(token.strip()))
+                .filter(u -> u.getPasswordResetExpiry() != null && u.getPasswordResetExpiry().isAfter(LocalDateTime.now()));
+    }
+
+    private static String randomToken() {
+        byte[] bytes = new byte[32];
+        new SecureRandom().nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    private static String sha256(String s) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private String createEmailVerification(User user) {

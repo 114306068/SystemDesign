@@ -29,7 +29,7 @@
             <input type="email" id="login-email" placeholder="例如：band@demo.tw" required>
           </label>
           <label>
-            <span class="label-row"><span>密碼</span><a href="#" onclick="return false;">忘記密碼？</a></span>
+            <span class="label-row"><span>密碼</span><a href="reset-password.html" id="forgot-link">忘記密碼？</a></span>
             <input type="password" id="login-pass" placeholder="請輸入密碼" required>
           </label>
           <button type="submit">登入</button>
@@ -163,6 +163,18 @@
         document.getElementById("login-pass").value
       );
     });
+
+    // 忘記密碼：把已填的 Email 帶過去；重設完成後回來會預先填好 Email
+    // （用 sessionStorage 帶，不放進網址，避免 Email 出現在瀏覽紀錄或伺服器紀錄）
+    document.getElementById("forgot-link").addEventListener("click", () => {
+      const email = document.getElementById("login-email").value.trim();
+      if (email) sessionStorage.setItem("gr-reset-email", email);
+    });
+    if (new URLSearchParams(location.search).get("reset") === "1") {
+      const msg = document.getElementById("login-msg");
+      msg.className = "msg ok";
+      msg.textContent = "密碼已重設，請用新密碼登入。";
+    }
 
     document.querySelectorAll(".quick-role-btn").forEach((btn) => {
       btn.addEventListener("click", () => {

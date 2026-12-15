@@ -18,6 +18,8 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import tw.gigradar.dto.LoginRequest;
 import tw.gigradar.dto.MeOut;
+import tw.gigradar.dto.PasswordReset;
+import tw.gigradar.dto.PasswordResetRequest;
 import tw.gigradar.dto.RegisterRequest;
 import tw.gigradar.model.User;
 import tw.gigradar.security.AppUserDetails;
@@ -87,6 +89,32 @@ public class AuthController {
                     "驗證信寄送失敗，請稍後再試或聯絡平台管理者");
         }
         return Map.of("verification_requested", true, "message", "驗證信已寄出，請到信箱點擊驗證連結");
+    }
+
+    @PostMapping("/forgot-password")
+    @Operation(summary = "忘記密碼：寄出重設密碼連結")
+    public Map<String, Object> forgotPassword(@Valid @RequestBody PasswordResetRequest req) {
+        // 在背景寄信：有註冊和沒註冊的 Email 回應時間一樣，也不會讓使用者等 SMTP
+        accounts.requestPasswordReset(req.email()).ifPresent(token -> {
+            User user = accounts.getByEmail(req.email());
+            java.util.concurrent.CompletableFuture.runAsync(() -> emailVerification.sendPasswordReset(user, token));
+        });
+        // 不管 Email 有沒有註冊都回一樣的訊息，避免被用來查哪些 Email 有帳號
+        return Map.of("requested", true,
+                "message", "如果這個 Email 有註冊，我們已寄出重設密碼連結，請在 30 分鐘內到信箱點擊連結。");
+    }
+
+    @GetMapping("/reset-password")
+    @Operation(summary = "檢查重設密碼連結是否還有效")
+    public Map<String, Object> checkResetToken(@RequestParam String token) {
+        return Map.of("valid", accounts.isPasswordResetTokenValid(token));
+    }
+
+    @PostMapping("/reset-password")
+    @Operation(summary = "用重設連結設定新密碼")
+    public Map<String, Object> resetPassword(@Valid @RequestBody PasswordReset req) {
+        accounts.resetPassword(req.token(), req.newPassword());
+        return Map.of("reset", true, "message", "密碼已重設，請用新密碼登入");
     }
 
     /** 驗證帳密，成功就把登入狀態存進 Session。 */

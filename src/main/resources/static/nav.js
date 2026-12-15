@@ -271,7 +271,8 @@
 
   // 頁面分流：未登入只能在 login.html / register.html；已登入若停留在非該角色頁面則自動導向專屬首頁
   const allowed = ALLOWED_PAGES[role] || ALLOWED_PAGES.guest;
-  if (!allowed.includes(currentFile)) {
+  // 重設密碼頁從信裡的連結打開，不管有沒有登入都能用
+  if (!allowed.includes(currentFile) && currentFile !== "reset-password.html") {
     location.replace(ROLE_HOME[role] || "login.html");
     return;
   }

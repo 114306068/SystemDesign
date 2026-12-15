@@ -42,6 +42,7 @@ class AccountTest {
     @Autowired UserRepository users;
     @Autowired EventRepository events;
     @Autowired NotificationRepository notifications;
+    @Autowired tw.gigradar.service.AccountService accountService;
 
     @BeforeEach
     void seed() {
@@ -309,5 +310,71 @@ class AccountTest {
         call(withJson(post("/api/me/roles"), Map.of("role", "performer")), session).andExpect(status().isConflict());
         call(withJson(post("/api/me/roles"), Map.of("role", "admin")), session).andExpect(status().isBadRequest());
         call(get("/api/admin/venue-claims"), session).andExpect(status().isForbidden());
+    }
+
+    // ---------- 忘記密碼 ----------
+
+    @Test
+    void forgotPasswordResetsWithOneTimeLink() throws Exception {
+        // 有沒有註冊都回一樣的訊息（不透露 Email 有沒有帳號），而且不用登入
+        JsonNode known = body(call(withJson(post("/api/auth/forgot-password"), Map.of("email", "audience@demo.tw")), null)
+                .andExpect(status().isOk()));
+        JsonNode unknown = body(call(withJson(post("/api/auth/forgot-password"), Map.of("email", "nobody@demo.tw")), null)
+                .andExpect(status().isOk()));
+        assertThat(known.get("message").asText()).isEqualTo(unknown.get("message").asText());
+        call(withJson(post("/api/auth/forgot-password"), Map.of("email", "not-an-email")), null)
+                .andExpect(status().isBadRequest());
+
+        // 資料庫只存雜湊；1 分鐘內不會再產生新連結
+        User user = users.findByEmail("audience@demo.tw").orElseThrow();
+        assertThat(user.getPasswordResetTokenHash()).hasSize(64);
+        assertThat(accountService.requestPasswordReset("audience@demo.tw")).isEmpty();
+
+        // 過了冷卻時間再申請：拿到新連結，舊的失效
+        user.setPasswordResetExpiry(java.time.LocalDateTime.now().plusMinutes(28));
+        String token = accountService.requestPasswordReset(" Audience@Demo.tw ").orElseThrow();
+        assertThat(user.getPasswordResetTokenHash()).isNotEqualTo(token);
+
+        assertThat(body(call(get("/api/auth/reset-password").param("token", token), null)).get("valid").asBoolean()).isTrue();
+        assertThat(body(call(get("/api/auth/reset-password").param("token", "wrong"), null)).get("valid").asBoolean()).isFalse();
+
+        // 新密碼太短不行；錯的連結不行
+        call(withJson(post("/api/auth/reset-password"), Map.of("token", token, "new_password", "short")), null)
+                .andExpect(status().isBadRequest());
+        call(withJson(post("/api/auth/reset-password"), Map.of("token", "wrong", "new_password", "brand-new-pass")), null)
+                .andExpect(status().isBadRequest());
+
+        call(withJson(post("/api/auth/reset-password"), Map.of("token", token, "new_password", "brand-new-pass")), null)
+                .andExpect(status().isOk());
+        login("audience@demo.tw", "brand-new-pass");
+        mvc.perform(withJson(post("/api/auth/login"), Map.of("email", "audience@demo.tw", "password", DemoData.PASSWORD)))
+                .andExpect(status().isUnauthorized());
+
+        // 連結只能用一次
+        JsonNode reused = body(call(withJson(post("/api/auth/reset-password"),
+                Map.of("token", token, "new_password", "another-pass")), null).andExpect(status().isBadRequest()));
+        assertThat(reused.get("detail").asText()).contains("重設連結無效或已過期");
+    }
+
+    @Test
+    void expiredResetLinkCannotBeUsed() throws Exception {
+        String token = accountService.requestPasswordReset("band@demo.tw").orElseThrow();
+        users.findByEmail("band@demo.tw").orElseThrow().setPasswordResetExpiry(java.time.LocalDateTime.now().minusSeconds(1));
+        assertThat(body(call(get("/api/auth/reset-password").param("token", token), null)).get("valid").asBoolean()).isFalse();
+        call(withJson(post("/api/auth/reset-password"), Map.of("token", token, "new_password", "brand-new-pass")), null)
+                .andExpect(status().isBadRequest());
+        login("band@demo.tw", DemoData.PASSWORD);
+    }
+
+    @Test
+    void resetPasswordAlsoVerifiesEmail() throws Exception {
+        mvc.perform(withJson(post("/api/auth/register"), Map.of(
+                "email", "forgetful@example.test", "password", "secret123", "display_name", "健忘的人", "role", "audience")))
+                .andExpect(status().isCreated());
+        assertThat(users.findByEmail("forgetful@example.test").orElseThrow().isEmailVerified()).isFalse();
+        String token = accountService.requestPasswordReset("forgetful@example.test").orElseThrow();
+        call(withJson(post("/api/auth/reset-password"), Map.of("token", token, "new_password", "remembered-now")), null)
+                .andExpect(status().isOk());
+        assertThat(users.findByEmail("forgetful@example.test").orElseThrow().isEmailVerified()).isTrue();
     }
 }
