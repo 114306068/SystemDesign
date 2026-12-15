@@ -43,7 +43,7 @@
         flex-wrap: wrap;
         gap: 0.75rem;
         padding: 0.9rem 1.5rem;
-        background: #111827;
+        background: var(--header-bg);
         color: #ffffff;
       }
       header h1 {
@@ -54,7 +54,7 @@
       header h1 span {
         font-size: 0.85rem;
         font-weight: 400;
-        color: #9ca3af;
+        color: var(--muted);
         margin-left: 0.4rem;
       }
       header nav {
@@ -77,16 +77,17 @@
         color: #ffffff;
       }
       header nav a.active {
-        background: #ffffff;
-        color: #111827;
+        background: var(--gradient);
+        color: #ffffff;
         font-weight: 700;
       }
       /* 頂端橫欄（深色）裡的角色切換 */
       .gr-role-current { color: #d1d5db; }
       .gr-role-current strong { color: #ffffff; }
-      .gr-role-name, .gr-role-label { color: #9ca3af; }
+      .gr-role-name, .gr-role-label { color: var(--muted); }
       .gr-role-label { font-size: 0.8rem; }
       .gr-role-btn {
+        box-shadow: none;
         padding: 0.28rem 0.65rem;
         border-radius: 6px;
         border: 1px solid rgba(255,255,255,0.28);
@@ -97,15 +98,11 @@
         cursor: pointer;
       }
       .gr-role-btn:hover { background: rgba(255,255,255,0.12); color: #ffffff; }
-      .gr-role-btn.current { background: #ffffff; border-color: #ffffff; color: #111827; font-weight: 700; cursor: default; }
-      .gr-role-btn.unowned { border-style: dashed; color: #9ca3af; }
-      .gr-role-btn:disabled { background: transparent; color: #9ca3af; opacity: 0.8; cursor: wait; }
+      .gr-role-btn.current { background: var(--gradient); border-color: transparent; color: #ffffff; font-weight: 700; cursor: default; box-shadow: 0 6px 16px -6px rgba(255,46,136,0.7); }
+      .gr-role-btn.unowned { border-style: dashed; color: var(--muted); }
+      .gr-role-btn:disabled { background: transparent; color: var(--muted); opacity: 0.8; cursor: wait; }
       .gr-logout-btn { border-color: rgba(252,165,165,0.6); color: #fca5a5; }
       .gr-logout-btn:hover { background: rgba(252,165,165,0.15); color: #fecaca; }
-      /* 頁面上方的功能分頁列（白底） */
-      .gr-feature-tabs a { color: #6b7280; }
-      .gr-feature-tabs a:hover { color: #111827; background: #f3f4f6; }
-      .gr-feature-tabs a.active { color: #111827; background: #f3f4f6; font-weight: 700; }
       .gr-notifications {
         position: relative;
       }
@@ -134,7 +131,7 @@
         min-width: 1.15rem;
         padding: 0.08rem 0.25rem;
         border-radius: 999px;
-        background: #dc2626;
+        background: var(--danger);
         color: #ffffff;
         font-size: 0.68rem;
         font-weight: 700;
@@ -154,11 +151,11 @@
         max-height: min(440px, calc(100vh - 7rem));
         overflow: auto;
         padding: 0.85rem;
-        border: 1px solid #e5e7eb;
+        border: 1px solid var(--line);
         border-radius: 10px;
-        background: #ffffff;
-        color: #111827;
-        box-shadow: 0 12px 30px rgba(17,24,39,0.2);
+        background: var(--surface);
+        color: var(--ink);
+        box-shadow: 0 18px 40px rgba(0,0,0,0.6);
       }
       .gr-notification-heading {
         display: flex;
@@ -180,16 +177,16 @@
         gap: 0.65rem;
         padding: 0.65rem;
         border-radius: 8px;
-        background: #f9fafb;
+        background: var(--surface-2);
         font-size: 0.86rem;
       }
       .gr-notification-item.unread {
-        background: #eff6ff;
+        background: var(--info-bg);
       }
       .gr-notification-item time {
         display: block;
         margin-top: 0.2rem;
-        color: #6b7280;
+        color: var(--muted);
         font-size: 0.75rem;
       }
       .gr-notification-read {
@@ -199,7 +196,7 @@
       }
       .gr-notification-status {
         margin: 0.4rem 0;
-        color: #6b7280;
+        color: var(--muted);
         font-size: 0.82rem;
       }
       @media (max-width: 520px) {

@@ -12,8 +12,8 @@
     }
     .card:hover {
       transform: translateY(-2px);
-      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08);
-      border-color: #cbd5e1;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+      border-color: var(--line-strong);
     }
     .card .meta-tags {
       display: flex;
@@ -23,8 +23,8 @@
       margin-bottom: 0.45rem;
     }
     .card .tag.category-tag {
-      background: #e0e7ff;
-      color: #3730a3;
+      background: var(--violet-bg);
+      color: var(--violet-text);
     }
     .card .source-line {
       font-size: 0.83rem;
@@ -37,29 +37,29 @@
       padding: 0;
       border: 0;
       background: transparent;
-      color: #2563eb;
+      color: var(--info);
       font-size: inherit;
       font-weight: 500;
       text-decoration: underline;
     }
     .card .source-line a.source-link:hover {
       background: transparent;
-      color: #1d4ed8;
+      color: var(--info);
     }
     .follow-btn {
       flex: none;
       padding: 0.2rem 0.65rem;
       font-size: 0.8rem;
       border-radius: 999px;
-      border: 1px solid #2563eb;
-      background: #fff;
-      color: #2563eb;
+      border: 1px solid var(--info);
+      background: var(--surface);
+      color: var(--info);
       cursor: pointer;
       white-space: nowrap;
     }
-    .follow-btn:hover { background: #eff6ff; }
-    .follow-btn.following { background: #2563eb; color: #fff; }
-    .follow-btn.following:hover { background: #1d4ed8; }
+    .follow-btn:hover { background: var(--info-bg); }
+    .follow-btn.following { background: var(--info); color: #fff; }
+    .follow-btn.following:hover { background: var(--info-strong); }
     .follow-btn:disabled { opacity: 0.6; cursor: wait; }
     .modal-follow-row { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
     .modal-follow-msg { font-size: 0.82rem; margin: 0.4rem 0 0; min-height: 1em; }
@@ -70,9 +70,9 @@
       margin-top: auto;
     }
     .card .card-actions .detail-btn {
-      background: #f8fafc;
-      color: #334155;
-      border: 1px solid #cbd5e1;
+      background: var(--surface);
+      color: var(--ink-secondary);
+      border: 1px solid var(--line-strong);
       padding: 0.45rem 0.85rem;
       border-radius: 8px;
       font-size: 0.88rem;
@@ -80,15 +80,15 @@
       cursor: pointer;
     }
     .card .card-actions .detail-btn:hover {
-      background: #f1f5f9;
-      border-color: #94a3b8;
+      background: var(--surface-2);
+      border-color: var(--line-strong);
     }
 
     /* 演出詳情浮頁（Modal） */
     .modal-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(15, 23, 42, 0.55);
+      background: rgba(5, 6, 14, 0.72);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -100,14 +100,14 @@
       display: none;
     }
     .modal-dialog {
-      background: #ffffff;
+      background: var(--surface);
       border-radius: 14px;
       width: 100%;
       max-width: 640px;
       max-height: 88vh;
       overflow-y: auto;
       padding: 1.5rem 1.75rem;
-      box-shadow: 0 20px 45px rgba(15, 23, 42, 0.25);
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.6);
       position: relative;
     }
     .modal-header {
@@ -124,16 +124,16 @@
       gap: 0.4rem;
     }
     .modal-tags .tag.category-tag {
-      background: #e0e7ff;
-      color: #3730a3;
+      background: var(--violet-bg);
+      color: var(--violet-text);
     }
     .modal-tags .tag.source-tag {
-      background: #f1f5f9;
-      color: #475569;
+      background: var(--surface-2);
+      color: var(--ink-secondary);
     }
     .modal-close {
-      background: #f1f5f9;
-      color: #475569;
+      background: var(--surface-2);
+      color: var(--ink-secondary);
       border: none;
       border-radius: 8px;
       width: 34px;
@@ -145,18 +145,18 @@
       padding: 0;
     }
     .modal-close:hover {
-      background: #e2e8f0;
-      color: #0f172a;
+      background: var(--surface-3);
+      color: var(--ink);
     }
     .modal-title {
       font-size: 1.32rem;
       line-height: 1.4;
       margin: 0 0 1rem 0;
-      color: #0f172a;
+      color: var(--ink);
     }
     .modal-info-box {
-      background: #f8fafc;
-      border: 1px solid #e2e8f0;
+      background: var(--surface);
+      border: 1px solid var(--line);
       border-radius: 10px;
       padding: 0.9rem 1.1rem;
       margin-bottom: 1.1rem;
@@ -170,7 +170,7 @@
       line-height: 1.5;
     }
     .modal-info-label {
-      color: #64748b;
+      color: var(--muted);
       min-width: 4.8rem;
       flex-shrink: 0;
       font-weight: 500;
@@ -178,24 +178,24 @@
     .modal-section-title {
       font-size: 0.92rem;
       font-weight: 600;
-      color: #334155;
+      color: var(--ink-secondary);
       margin: 0 0 0.45rem 0;
     }
     .modal-description {
       font-size: 0.94rem;
       line-height: 1.7;
-      color: #1e293b;
+      color: var(--ink-secondary);
       white-space: pre-line;
-      background: #ffffff;
-      border: 1px solid #e2e8f0;
+      background: var(--surface);
+      border: 1px solid var(--line);
       border-radius: 10px;
       padding: 0.95rem 1.1rem;
       margin-bottom: 1.25rem;
     }
     .modal-description.empty {
-      color: #64748b;
+      color: var(--muted);
       font-style: italic;
-      background: #f8fafc;
+      background: var(--surface);
     }
     .modal-performer-list {
       list-style: none;
@@ -205,8 +205,8 @@
       gap: 0.45rem;
     }
     .modal-performer-item {
-      background: #f8fafc;
-      border: 1px solid #e2e8f0;
+      background: var(--surface);
+      border: 1px solid var(--line);
       border-radius: 8px;
       padding: 0.6rem 0.85rem;
       font-size: 0.9rem;
@@ -217,7 +217,7 @@
       justify-content: flex-end;
       gap: 0.65rem;
       padding-top: 0.75rem;
-      border-top: 1px solid #e2e8f0;
+      border-top: 1px solid var(--line);
     }
     .modal-footer a {
       display: inline-flex;
@@ -229,19 +229,19 @@
       text-decoration: none;
     }
     .modal-footer a.btn-secondary {
-      background: #f1f5f9;
-      color: #334155;
-      border: 1px solid #cbd5e1;
+      background: var(--surface-2);
+      color: var(--ink-secondary);
+      border: 1px solid var(--line-strong);
     }
     .modal-footer a.btn-secondary:hover {
-      background: #e2e8f0;
+      background: var(--surface-3);
     }
     .modal-footer a.btn-primary {
-      background: #0f172a;
+      background: var(--primary);
       color: #ffffff;
     }
     .modal-footer a.btn-primary:hover {
-      background: #1e293b;
+      background: var(--primary-strong);
     }
   </style>
 </head>
@@ -257,6 +257,12 @@
   </header>
 
   <main>
+    <section class="hero">
+      <p class="hero-eyebrow">TAIPEI · LIVE TONIGHT</p>
+      <h2>今晚，去哪裡聽現場？</h2>
+      <p>整合台北各大 Live House 與售票平台的演出。追蹤喜歡的樂團與場館，新演出一上架就通知你。</p>
+    </section>
+
     <form id="filter-form">
       <label>關鍵字
         <input id="q" name="q" placeholder="演出名稱 / 樂團 / 場地">
@@ -511,7 +517,7 @@
       const ticketBtnLabel = getTicketButtonLabel(ticketUrl);
 
       modalTagsEl.innerHTML = [
-        ev.promoted ? `<span class="tag" style="background:#fef3c7; color:#92400e;">推廣</span>` : "",
+        ev.promoted ? `<span class="tag" style="background:var(--warn-bg); color:var(--warn);">推廣</span>` : "",
         catLabel ? `<span class="tag category-tag">${escapeHtml(catLabel)}</span>` : "",
         genreLabel ? `<span class="tag">${escapeHtml(genreLabel)}</span>` : "",
         sourceTypeLabel ? `<span class="tag source-tag">${escapeHtml(sourceTypeLabel)}</span>` : ""
@@ -542,7 +548,7 @@
           <span class="modal-info-label">資訊來源</span>
           <span>${
             sourceUrl
-              ? `<a href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer" style="color:#2563eb;">${escapeHtml(sourceLabel)} ↗</a>`
+              ? `<a href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer" style="color:var(--info);">${escapeHtml(sourceLabel)} ↗</a>`
               : escapeHtml(sourceLabel)
           }</span>
         </div>
@@ -573,7 +579,7 @@
               </div>
               ${bio ? `<p class="muted" style="margin:0.35rem 0 0 0; font-size:0.86rem;">${escapeHtml(bio)}</p>` : ""}
               ${socialLinks.length ? `<div class="performer-social-links">${socialLinks.map((url, index) =>
-                `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" style="display:inline-block; margin:0.3rem 0.45rem 0 0; font-size:0.83rem; color:#2563eb;">${escapeHtml((() => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return `社群連結 ${index + 1}`; } })())} ↗</a>`
+                `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" style="display:inline-block; margin:0.3rem 0.45rem 0 0; font-size:0.83rem; color:var(--info);">${escapeHtml((() => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return `社群連結 ${index + 1}`; } })())} ↗</a>`
               ).join("")}</div>` : ""}
             </li>
           `;

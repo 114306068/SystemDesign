@@ -291,14 +291,14 @@
         <div class="email-verify-row" style="margin-top:0.75rem; display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap;">
           <span><strong>帳號 Email：</strong>${currentUser.email_verified
             ? "✅ 已驗證"
-            : `<span style="color:#b91c1c;">尚未驗證（${esc(currentUser.email || "")}，驗證後管理者才能核准）</span>`}</span>
+            : `<span style="color:var(--danger);">尚未驗證（${esc(currentUser.email || "")}，驗證後管理者才能核准）</span>`}</span>
           ${currentUser.email_verified ? "" : '<button type="button" class="secondary" id="resend-verify-btn">重新寄送驗證信</button>'}
           <span id="resend-verify-msg" class="msg" style="margin:0;"></span>
         </div>
         <div class="tech-spec-row" style="margin-top:0.75rem; display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap;">
           <span><strong>場地技術規格表：</strong>${myVenue.tech_spec_name
             ? `已上傳（${esc(myVenue.tech_spec_name)}）`
-            : `<span style="color:#b91c1c;">尚未上傳（上傳後管理者才能審核）</span>`}</span>
+            : `<span style="color:var(--danger);">尚未上傳（上傳後管理者才能審核）</span>`}</span>
           <label class="secondary" style="cursor:pointer; margin:0;">
             ${myVenue.tech_spec_name ? "更換檔案" : "上傳技術規格表"}
             <input type="file" id="tech-spec-input" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx" hidden>
