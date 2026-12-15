@@ -98,7 +98,7 @@
         cursor: pointer;
       }
       .gr-role-btn:hover { background: rgba(255,255,255,0.12); color: #ffffff; }
-      .gr-role-btn.current { background: var(--gradient); border-color: transparent; color: #ffffff; font-weight: 700; cursor: default; box-shadow: 0 6px 16px -6px rgba(255,46,136,0.7); }
+      .gr-role-btn.current { background: var(--gradient); border-color: transparent; color: #ffffff; font-weight: 700; cursor: default; box-shadow: none; }
       .gr-role-btn.unowned { border-style: dashed; color: var(--muted); }
       .gr-role-btn:disabled { background: transparent; color: var(--muted); opacity: 0.8; cursor: wait; }
       .gr-logout-btn { border-color: rgba(252,165,165,0.6); color: #fca5a5; }

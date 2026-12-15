@@ -12,7 +12,7 @@
     }
     .card:hover {
       transform: translateY(-2px);
-      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+      box-shadow: 5px 5px 0 var(--ink);
       border-color: var(--line-strong);
     }
     .card .meta-tags {
@@ -430,6 +430,22 @@
       }
     }
 
+    // 演出卡片左邊的票根：月份、大大的日期、星期、時間
+    function renderDateStub(dateText, timeText) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateText || "");
+      if (!m) {
+        return `<div class="gig-stub"><span class="stub-day">?</span><span class="stub-week">日期未定</span></div>`;
+      }
+      const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+      const week = ["週日", "週一", "週二", "週三", "週四", "週五", "週六"][d.getDay()];
+      return `<div class="gig-stub" aria-label="${escapeHtml(dateText)}">
+        <span class="stub-month">${Number(m[2])} 月</span>
+        <span class="stub-day">${Number(m[3])}</span>
+        <span class="stub-week">${week}</span>
+        ${timeText ? `<span class="stub-time">${escapeHtml(timeText)}</span>` : ""}
+      </div>`;
+    }
+
     function escapeHtml(str) {
       if (str == null) return "";
       return String(str)
@@ -774,9 +790,10 @@
             const genreLabel = ev.genre ? (GENRE_LABELS[ev.genre] || ev.genre) : "";
 
             return `
-              <li class="card${ev.promoted ? " promoted" : ""}" data-index="${idx}">
+              <li class="card gig-card${ev.promoted ? " promoted" : ""}" data-index="${idx}">
+                ${renderDateStub(dateText, timeText)}
+                <div class="gig-body">
                 <div class="meta-tags">
-                  ${dateText ? `<span class="date">${escapeHtml(dateText)}${timeText ? " " + escapeHtml(timeText) : ""}</span>` : ""}
                   ${catLabel ? `<span class="tag category-tag">${escapeHtml(catLabel)}</span>` : ""}
                   ${genreLabel ? `<span class="tag">${escapeHtml(genreLabel)}</span>` : ""}
                 </div>
@@ -791,6 +808,7 @@
                 <div class="card-actions">
                   <button type="button" class="detail-btn" data-detail-index="${idx}">查看詳情</button>
                   <a href="${escapeHtml(ticketUrl || "#")}" target="_blank" rel="noopener noreferrer">${escapeHtml(ticketBtnLabel)}</a>
+                </div>
                 </div>
               </li>
             `;
