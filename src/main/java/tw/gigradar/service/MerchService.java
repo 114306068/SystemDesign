@@ -61,6 +61,10 @@ public class MerchService {
     private final Guard guard;
     private final NotifyService notifications;
 
+    /** 改庫存前用來鎖住商品那一列，避免同時下單互相蓋掉數量（超賣）。 */
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
+
     public MerchService(ProductRepository products, OrderRepository orders, EventRepository events,
                         UserRepository users, TransactionRepository transactions, BillingService billing, Guard guard,
                         NotifyService notifications) {
@@ -146,6 +150,7 @@ public class MerchService {
         Product product = products.findById(productId)
                 .filter(p -> p.getPerformer().getId().equals(performer.getId()))
                 .orElseThrow(() -> notFound("找不到這個商品"));
+        lockForStockChange(product); // 改庫存時不能和正在進行的下單同時寫
         product.setName(req.name().strip());
         apply(product, req);
         return ProductOut.from(product);
@@ -229,6 +234,10 @@ public class MerchService {
         for (OrderItemRequest item : req.items()) {
             quantities.merge(new OrderLineKey(item.productId(), item.optionId()), item.quantity(), Integer::sum);
         }
+        // 先依商品編號順序鎖住要買的商品，再讀庫存：同時下單的人會排隊，不會讀到同一個舊庫存。
+        // 固定順序上鎖，兩張訂單買同樣幾件商品時不會互相卡住（deadlock）。
+        quantities.keySet().stream().map(OrderLineKey::productId).distinct().sorted().forEach(id ->
+                lockForStockChange(products.findById(id).orElseThrow(() -> notFound("找不到商品"))));
 
         Performer seller = null;
         BigDecimal total = BigDecimal.ZERO;
@@ -328,6 +337,9 @@ public class MerchService {
     }
 
     private void cancelAndRestock(Order order) {
+        order.getItems().stream().map(i -> i.getProduct()).distinct()
+                .sorted(java.util.Comparator.comparing(Product::getId))
+                .forEach(this::lockForStockChange);
         order.getItems().forEach(i -> {
             i.getProduct().setStock(i.getProduct().getStock() + i.getQuantity());
             if (i.getProductOptionId() != null) {
@@ -404,5 +416,17 @@ public class MerchService {
             code = sb.toString();
         } while (orders.existsByPickupCode(code));
         return code;
+    }
+
+    /**
+     * 鎖住商品那一列（SELECT ... FOR UPDATE）並重新讀出最新庫存與規格庫存。
+     * 同一時間只有一個交易能改這件商品的庫存，其他人要等前一個交易結束才讀得到。
+     */
+    private void lockForStockChange(Product product) {
+        // 這個交易已經鎖過就不用再鎖；重新讀取前先把還沒寫入的變更送出，
+        // 否則 refresh 會把同一個交易裡剛改的庫存（例如一次取消多張訂單的補回）蓋掉。
+        if (entityManager.getLockMode(product) == jakarta.persistence.LockModeType.PESSIMISTIC_WRITE) return;
+        entityManager.flush();
+        entityManager.refresh(product, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
     }
 }

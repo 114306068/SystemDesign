@@ -1091,6 +1091,27 @@ class ModulesTest {
         send(audience, "/api/payments/" + online.at("/payment/id").asInt() + "/mock-pay", Map.of(), status().isConflict());
     }
 
+    @Test
+    void expiringSeveralOrdersOfSameProductRestocksAll() throws Exception {
+        int kirishima = idOf(fetch(null, "/api/performers"), "/name", "霧島樂隊");
+        String productsUrl = "/api/performers/" + kirishima + "/products";
+        int shirt = idOf(fetch(null, productsUrl), "/name", "霧島 巡演 T-shirt");
+        int eventId = fetch(null, "/api/performers/" + kirishima + "/events").get(0).get("id").asInt();
+        int stockBefore = idStock(fetch(null, productsUrl), shirt);
+
+        java.time.LocalDateTime created = null;
+        for (int i = 0; i < 3; i++) {
+            JsonNode order = send(audience, "/api/orders", Map.of("event_id", eventId,
+                    "items", List.of(Map.of("product_id", shirt, "quantity", 2))), status().isCreated());
+            created = java.time.LocalDateTime.parse(order.get("created_at").asText());
+        }
+        assertThat(idStock(fetch(null, productsUrl), shirt)).isEqualTo(stockBefore - 6);
+
+        // 同一次排程取消三張訂單，三次補回都要算到，不能互相蓋掉
+        assertThat(merchService.cancelExpiredUnpaidOrders(created.plusMinutes(21))).isGreaterThanOrEqualTo(3);
+        assertThat(idStock(fetch(null, productsUrl), shirt)).isEqualTo(stockBefore);
+    }
+
     private String orderStatus(int orderId) throws Exception {
         for (JsonNode o : fetch(audience, "/api/me/orders")) {
             if (o.get("id").asInt() == orderId) return o.get("status").asText();
