@@ -81,6 +81,31 @@
         color: #111827;
         font-weight: 700;
       }
+      /* 頂端橫欄（深色）裡的角色切換 */
+      .gr-role-current { color: #d1d5db; }
+      .gr-role-current strong { color: #ffffff; }
+      .gr-role-name, .gr-role-label { color: #9ca3af; }
+      .gr-role-label { font-size: 0.8rem; }
+      .gr-role-btn {
+        padding: 0.28rem 0.65rem;
+        border-radius: 6px;
+        border: 1px solid rgba(255,255,255,0.28);
+        background: transparent;
+        color: #e5e7eb;
+        font-size: 0.8rem;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .gr-role-btn:hover { background: rgba(255,255,255,0.12); color: #ffffff; }
+      .gr-role-btn.current { background: #ffffff; border-color: #ffffff; color: #111827; font-weight: 700; cursor: default; }
+      .gr-role-btn.unowned { border-style: dashed; color: #9ca3af; }
+      .gr-role-btn:disabled { background: transparent; color: #9ca3af; opacity: 0.8; cursor: wait; }
+      .gr-logout-btn { border-color: rgba(252,165,165,0.6); color: #fca5a5; }
+      .gr-logout-btn:hover { background: rgba(252,165,165,0.15); color: #fecaca; }
+      /* 頁面上方的功能分頁列（白底） */
+      .gr-feature-tabs a { color: #6b7280; }
+      .gr-feature-tabs a:hover { color: #111827; background: #f3f4f6; }
+      .gr-feature-tabs a.active { color: #111827; background: #f3f4f6; font-weight: 700; }
       .gr-notifications {
         position: relative;
       }
@@ -308,7 +333,7 @@
   const items = menus[role] || menus.guest;
   const currentTab = new URLSearchParams(location.search).get("tab") || (location.hash === "#merch" ? "merch" : "events");
 
-  nav.innerHTML = items
+  const linksHtml = items
     .map((item) => {
       let isActive = false;
       if (role === "performer" && currentFile === "performer.html") {
@@ -321,6 +346,20 @@
       return `<a href="${item.href}"${isActive ? ' class="active"' : ""}>${item.label}</a>`;
     })
     .join("");
+
+  // 已登入：功能分頁放在頁面上方的分頁列，頂端橫欄改放角色切換與通知
+  const pageMain = document.querySelector("main") || document.body;
+  if (role !== "guest") {
+    const tabs = document.createElement("nav");
+    tabs.className = "gr-feature-tabs";
+    tabs.setAttribute("aria-label", "功能");
+    tabs.innerHTML = linksHtml;
+    pageMain.prepend(tabs);
+    nav.innerHTML = "";
+    nav.classList.add("gr-header-tools");
+  } else {
+    nav.innerHTML = linksHtml;
+  }
 
   if (me) {
     const root = document.createElement("div");
@@ -473,6 +512,10 @@
     }
   }
 
+  function escapeAttr(value) {
+    return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  }
+
   const ROLE_LABELS = {
     guest: "未登入",
     audience: "🎧 觀眾",
@@ -518,24 +561,17 @@
     }
   }
 
-  // 已登入時在頂部顯示目前角色與一鍵切換列
-  const main = document.querySelector("main") || document.body;
+  // 已登入時在頂端橫欄顯示目前角色與一鍵切換
   if (role !== "guest") {
     const bar = document.createElement("div");
-    bar.style.cssText =
-      "display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.6rem; " +
-      "background:#ffffff; border:1px solid #e5e7eb; border-radius:8px; padding:0.6rem 1rem; margin:0.9rem auto 1.15rem; max-width:1100px; font-size:0.86rem;";
+    bar.className = "gr-role-bar";
 
     const displayName = me?.display_name || me?.name || me?.email || "";
     // 一鍵切換會登入共用的 @demo.tw 示範帳號，只在示範帳號登入時提供，避免把自己註冊的帳號登出
     const isDemoAccount = /@demo\.tw$/i.test(String(me?.email || "").trim());
     const switchButtonsHtml = !isDemoAccount ? "" : QUICK_ROLES.map((r) => {
       const isCurrent = role === r.role;
-      return `<button type="button" class="nav-role-switch-btn" data-role="${r.role}" style="padding:0.28rem 0.65rem; border-radius:6px; border:1px solid ${
-        isCurrent ? "#111827" : "#d1d5db"
-      }; background:${isCurrent ? "#111827" : "#f9fafb"}; color:${
-        isCurrent ? "#ffffff" : "#111827"
-      }; font-size:0.8rem; cursor:pointer; font-weight:${isCurrent ? "600" : "500"};">${r.label}</button>`;
+      return `<button type="button" class="nav-role-switch-btn gr-role-btn${isCurrent ? " current" : ""}" data-role="${r.role}">${r.label}</button>`;
     }).join("");
 
     // 自己註冊的帳號：可以切換到已擁有的身分，或加開還沒有的身分（同一組 Email / 密碼）
@@ -547,24 +583,20 @@
       const owned = ownedRoles.includes(r);
       const isCurrent = role === r;
       const label = owned ? ROLE_LABELS[r] : "＋" + ROLE_LABELS[r].replace(/^\S+\s/, "");
-      return `<button type="button" class="nav-own-role-btn" data-role="${r}" data-owned="${owned}" title="${
+      return `<button type="button" class="nav-own-role-btn gr-role-btn${isCurrent ? " current" : ""}${owned ? "" : " unowned"}" data-role="${r}" data-owned="${owned}" title="${
         owned ? (isCurrent ? "目前身分" : "切換成這個身分") : "為這個帳號加開這個身分"
-      }" style="padding:0.28rem 0.65rem; border-radius:6px; border:1px ${owned ? "solid" : "dashed"} ${
-        isCurrent ? "#111827" : "#d1d5db"
-      }; background:${isCurrent ? "#111827" : owned ? "#f9fafb" : "#ffffff"}; color:${
-        isCurrent ? "#ffffff" : owned ? "#111827" : "#6b7280"
-      }; font-size:0.8rem; cursor:${isCurrent ? "default" : "pointer"}; font-weight:${isCurrent ? "600" : "500"};">${label}</button>`;
+      }">${label}</button>`;
     }).join("");
 
     bar.innerHTML = `
-      <span>目前角色：<strong>${ROLE_LABELS[role] || role}</strong>${displayName ? `（${displayName}）` : ""}</span>
-      <span style="display:flex; flex-wrap:wrap; gap:0.4rem; align-items:center;">
-        ${switchButtonsHtml ? `<span style="color:#6b7280; font-size:0.8rem;">切換角色：</span>${switchButtonsHtml}` : ""}
-        ${ownRoleButtonsHtml ? `<span style="color:#6b7280; font-size:0.8rem;">我的身分：</span>${ownRoleButtonsHtml}` : ""}
-        <button type="button" id="nav-logout-btn" style="padding:0.28rem 0.65rem; border-radius:6px; border:1px solid #fca5a5; background:#fef2f2; color:#b91c1c; font-size:0.8rem; cursor:pointer;">登出</button>
+      <span class="gr-role-current" title="${displayName ? escapeAttr(displayName) : ""}">目前角色：<strong>${ROLE_LABELS[role] || role}</strong>${displayName ? `<span class="gr-role-name">（${escapeAttr(displayName)}）</span>` : ""}</span>
+      <span class="gr-role-buttons">
+        ${switchButtonsHtml ? `<span class="gr-role-label">切換角色：</span>${switchButtonsHtml}` : ""}
+        ${ownRoleButtonsHtml ? `<span class="gr-role-label">我的身分：</span>${ownRoleButtonsHtml}` : ""}
+        <button type="button" id="nav-logout-btn" class="gr-role-btn gr-logout-btn">登出</button>
       </span>
     `;
-    main.prepend(bar);
+    nav.prepend(bar);
 
     bar.querySelectorAll(".nav-role-switch-btn").forEach((btn) => {
       btn.addEventListener("click", () => {

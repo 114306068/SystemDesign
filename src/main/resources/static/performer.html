@@ -60,7 +60,7 @@
       </div>
 
       <div class="panel">
-        <h2>目前已上架演出一覽</h2>
+        <h2>我已發布的演出</h2>
         <ul class="list" id="published-events"></ul>
       </div>
     </div>
@@ -271,30 +271,7 @@
       return data;
     }
 
-    async function loadEventsData() {
-      let events;
-      if (currentTab === "merch") {
-        const performer = await api("/api/me/performer");
-        myPerformerId = performer.id;
-        events = await api(`/api/performers/${myPerformerId}/events`);
-      } else {
-        events = await api("/api/events").catch(() => []);
-      }
-      const listEl = document.getElementById("published-events");
-      const pickupEventSelect = document.getElementById("pickup-event-select");
-
-      if (!Array.isArray(events) || events.length === 0) {
-        listEl.innerHTML = '<li class="empty">目前尚無演出資料。</li>';
-        if (currentTab === "merch") {
-          pickupEventSelect.innerHTML = '<option value="">你目前沒有之後的演出場次</option>';
-          await loadPickupList(null);
-        }
-        return;
-      }
-
-      listEl.innerHTML = events
-        .slice(0, 12)
-        .map((ev) => {
+    function publishedEventItem(ev) {
           const venueName = ev.venue?.name || ev.venueName || "未指定場館";
           const dateText = ev.event_date || ev.date || ev.eventDate || "";
           const timeText = ev.start_time ? String(ev.start_time).slice(0, 5) : (ev.startTime ? String(ev.startTime).slice(0, 5) : "");
@@ -312,18 +289,55 @@
               </div>
             </li>
           `;
+    }
+
+    // 演出資訊發布分頁：只列出這個主辦方自己的演出（即將演出＋最近結束的）
+    async function loadMyPublishedEvents() {
+      const listEl = document.getElementById("published-events");
+      let performer;
+      try {
+        performer = await api("/api/me/performer");
+      } catch (err) {
+        listEl.innerHTML = '<li class="empty">還沒有建立主辦方資料，請先到 <a href="performer-profile.html">主辦方資料</a> 填寫。</li>';
+        return;
+      }
+      myPerformerId = performer.id;
+      const profile = await api(`/api/performers/${myPerformerId}/profile`);
+      const upcoming = profile.upcoming_events || [];
+      const past = profile.past_events || [];
+      if (!upcoming.length && !past.length) {
+        listEl.innerHTML = '<li class="empty">你還沒有發布任何演出，從左邊表單新增第一場吧。</li>';
+        return;
+      }
+      listEl.innerHTML =
+        `<li class="list-heading">即將演出（${upcoming.length}）</li>` +
+        (upcoming.length ? upcoming.map(publishedEventItem).join("") : '<li class="empty">目前沒有之後的演出。</li>') +
+        (past.length ? `<li class="list-heading">已結束（最近 ${past.length} 場）</li>` + past.map(publishedEventItem).join("") : "");
+    }
+
+    async function loadEventsData() {
+      if (currentTab !== "merch") {
+        await loadMyPublishedEvents();
+        return;
+      }
+      const performer = await api("/api/me/performer");
+      myPerformerId = performer.id;
+      const events = await api(`/api/performers/${myPerformerId}/events`);
+      const pickupEventSelect = document.getElementById("pickup-event-select");
+
+      if (!Array.isArray(events) || events.length === 0) {
+        pickupEventSelect.innerHTML = '<option value="">你目前沒有之後的演出場次</option>';
+        await loadPickupList(null);
+        return;
+      }
+
+      pickupEventSelect.innerHTML = events
+        .map((event) => {
+          const date = event.event_date || event.date || event.eventDate || "";
+          return `<option value="${event.id}">${escapeHtml(date)}｜${escapeHtml(event.title)}</option>`;
         })
         .join("");
-
-      if (currentTab === "merch") {
-        pickupEventSelect.innerHTML = events
-          .map((event) => {
-            const date = event.event_date || event.date || event.eventDate || "";
-            return `<option value="${event.id}">${escapeHtml(date)}｜${escapeHtml(event.title)}</option>`;
-          })
-          .join("");
-        await loadPickupList(events[0].id);
-      }
+      await loadPickupList(events[0].id);
     }
 
     async function loadMerchDashboard() {
