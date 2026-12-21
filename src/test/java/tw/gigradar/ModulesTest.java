@@ -329,8 +329,18 @@ class ModulesTest {
         assertThat(event.get("source_type").asText()).isEqualTo("match");
         assertThat(event.findValuesAsText("name")).contains("霧島樂隊");
 
-        // 2.3 示範觀眾追蹤霧島 → 收到通知
+        // 2.3 示範觀眾追蹤霧島 → 收到這場演出的通知；沒追蹤的觀眾收不到
         assertThat(notifications.count()).isGreaterThan(before);
+        int eventId = event.get("id").asInt();
+        assertThat(fetch(audience, "/api/me/notifications").findValuesAsText("event_id"))
+                .containsOnlyOnce(String.valueOf(eventId));
+        var stranger = (MockHttpSession) mvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON).with(csrf())
+                        .content(json.writeValueAsString(Map.of("email", "stranger@demo.tw", "password", "password123",
+                                "display_name", "路人", "role", "audience"))))
+                .andExpect(status().isCreated()).andReturn().getRequest().getSession(false);
+        assertThat(fetch(stranger, "/api/me/notifications").findValuesAsText("event_id"))
+                .doesNotContain(String.valueOf(eventId));
 
         // 5.1 表演者收到場租帳單，平台抽 10%
         JsonNode myRequest = fetch(band, "/api/me/requests").get(0);
