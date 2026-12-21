@@ -72,6 +72,7 @@
           <label>演出簡介（選填）
             <textarea id="ev-description" rows="4" placeholder="輸入節目介紹、演出陣容故事、票價資訊或入場須知…"></textarea>
           </label>
+          <p class="deposit-note">發布需付押金 NT$300，付款後演出才公開；20 分鐘內未付款會取消發布。演出結束 3 天後退還，經管理者查證為不實活動則沒收。</p>
           <button type="submit">上架演出資訊</button>
         </form>
         <p id="ev-msg" class="msg"></p>
@@ -79,6 +80,7 @@
 
       <div class="panel">
         <h2>我已發布的演出</h2>
+        <ul class="list" id="event-deposits"></ul>
         <ul class="list" id="published-events"></ul>
       </div>
     </div>
@@ -176,6 +178,7 @@
   </main>
 
   <script src="nav.js"></script>
+  <script src="deposit.js"></script>
   <script>
     const $ = id => document.getElementById(id);
     const statusEl = document.getElementById("status");
@@ -310,7 +313,34 @@
     }
 
     // 演出資訊發布分頁：只列出這個主辦方自己的演出（即將演出＋最近結束的）
+    // 演出押金：待付款的可以在這裡付，也看得到保管中、退還、沒收
+    let eventDeposits = [];
+    async function loadEventDeposits() {
+      const el = document.getElementById("event-deposits");
+      try {
+        eventDeposits = (await api("/api/me/deposits")).filter((d) => d.kind === "event_publish");
+      } catch (_) {
+        eventDeposits = [];
+      }
+      const shown = eventDeposits.filter((d) => d.status !== "voided").slice(0, 8);
+      el.innerHTML = shown.length
+        ? '<li class="list-heading">演出押金</li>' + shown.map((d) => `
+            <li>
+              <span>${escapeHtml(d.label.replace("演出押金：", ""))}<br>${depositTagHtml(d)}</span>
+              ${d.status === "unpaid" ? `<span class="actions"><button type="button" data-pay-event-deposit="${d.id}">付押金並公開</button></span>` : ""}
+            </li>`).join("")
+        : "";
+    }
+    document.getElementById("event-deposits").addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-pay-event-deposit]");
+      if (!btn) return;
+      btn.disabled = true;
+      await payDepositNow(eventDeposits.find((d) => String(d.id) === btn.dataset.payEventDeposit));
+      await loadEventsData();
+    });
+
     async function loadMyPublishedEvents() {
+      await loadEventDeposits();
       const listEl = document.getElementById("published-events");
       let performer;
       try {
@@ -798,7 +828,7 @@
       e.preventDefault();
       const msg = document.getElementById("ev-msg");
       try {
-        await api("/api/events", {
+        const createdEvent = await api("/api/events", {
           method: "POST",
           body: JSON.stringify({
             title: document.getElementById("ev-title").value.trim(),
@@ -814,8 +844,17 @@
             description: document.getElementById("ev-description").value.trim() || null
           })
         });
-        msg.className = "msg ok";
-        msg.textContent = "已成功上架演出資訊！";
+        // 主辦方要付押金演出才公開（管理者發布不用）
+        const pending = (await api("/api/me/deposits").catch(() => []))
+          .find((d) => d.event_id === createdEvent.id && d.status === "unpaid");
+        const paid = pending ? await payDepositNow(pending,
+          `演出已建立，付押金 NT$${Number(pending.amount).toLocaleString("zh-TW")} 後才會公開。` +
+          `\n演出結束 3 天後退還；經管理者查證為不實活動則沒收。20 分鐘內未付款會取消發布。` +
+          `\n\n現在付款嗎？（模擬金流，不會實際扣款）`) : null;
+        msg.className = pending && !paid ? "msg error" : "msg ok";
+        msg.textContent = !pending || paid
+          ? "已成功上架演出資訊！"
+          : "演出已建立但尚未公開：請在 20 分鐘內到「我已發布的演出」付押金，否則會取消發布。";
         const usedCustomVenue = venueSelectEl.value === "other";
         e.target.reset();
         renderGenreOptions(categoryEl.value);

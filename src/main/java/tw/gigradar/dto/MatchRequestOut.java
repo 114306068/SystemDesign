@@ -7,7 +7,8 @@ import tw.gigradar.model.MatchRequest;
 public record MatchRequestOut(Integer id, Integer slotId, String status, String message, BigDecimal finalRent,
                               LocalDateTime createdAt, PerformerOut performer,
                               MatchingDtos.ApplicationForm form, long unreadMessages,
-                              TransactionOut payment, LocalDateTime paymentDeadline, boolean paymentExpired) {
+                              TransactionOut payment, LocalDateTime paymentDeadline, boolean paymentExpired,
+                              DepositOut deposit) {
 
     public static MatchRequestOut from(MatchRequest r) {
         return from(r, 0, null);
@@ -18,6 +19,11 @@ public record MatchRequestOut(Integer id, Integer slotId, String status, String 
         return new MatchRequestOut(r.getId(), r.getSlot().getId(), r.getStatus().name(), r.getMessage(),
                 r.getFinalRent(), r.getCreatedAt(), PerformerOut.from(r.getPerformer()),
                 MatchingDtos.ApplicationForm.from(r), unreadMessages, TransactionOut.fromNullable(payment),
-                paid ? null : r.getRentPaymentDeadline(), r.isPaymentExpired());
+                paid ? null : r.getRentPaymentDeadline(), r.isPaymentExpired(), null);
+    }
+
+    public MatchRequestOut withDeposit(tw.gigradar.model.Deposit d) {
+        return new MatchRequestOut(id, slotId, status, message, finalRent, createdAt, performer, form, unreadMessages,
+                payment, paymentDeadline, paymentExpired, DepositOut.fromNullable(d));
     }
 }

@@ -92,11 +92,14 @@ public class NotifyService {
         return r.getSlot().getVenue().getName() + " " + r.getSlot().getSlotDate().format(java.time.format.DateTimeFormatter.ofPattern("M/d"));
     }
 
-    public void notifyRentDue(MatchRequest r) {
+    public void notifyRentDue(MatchRequest r, java.math.BigDecimal amountDue) {
         User performer = r.getPerformer().getUser();
         if (performer == null) return;
+        boolean credited = amountDue.compareTo(r.getFinalRent()) < 0;
         notifyUser(performer, "場地租借（" + slotLabel(r) + "）已核准，請在 " + r.getRentPaymentDeadline().format(MD_HM)
-                + " 前付場租 NT$" + r.getFinalRent().toPlainString() + "，逾期會自動取消。");
+                + " 前付場租 NT$" + amountDue.toPlainString()
+                + (credited ? "（場租 NT$" + r.getFinalRent().toPlainString() + "，已扣除押金）" : "")
+                + "，逾期會自動取消，押金也會沒收。");
     }
 
     public void notifyRentPaid(MatchRequest r, tw.gigradar.model.Transaction t) {

@@ -226,7 +226,8 @@ public class MerchService {
             }
         } else {
             if (req.eventId() == null) throw badRequest("請選擇演出現場取貨場次");
-            event = events.findById(req.eventId()).orElseThrow(() -> notFound("找不到取貨場次"));
+            event = events.findById(req.eventId()).filter(e -> !e.isHidden())
+                    .orElseThrow(() -> notFound("找不到取貨場次"));
             if (event.getEventDate().isBefore(LocalDate.now())) throw badRequest("這場演出已經結束，不能選為取貨場次");
         }
 

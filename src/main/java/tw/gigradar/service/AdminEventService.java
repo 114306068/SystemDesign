@@ -38,13 +38,16 @@ public class AdminEventService {
     private final VenueRepository venues;
     private final CrawlSuppressionRepository suppressions;
     private final DedupService dedup;
+    private final tw.gigradar.repository.DepositRepository deposits;
 
     public AdminEventService(EventRepository events, VenueRepository venues,
-                             CrawlSuppressionRepository suppressions, DedupService dedup) {
+                             CrawlSuppressionRepository suppressions, DedupService dedup,
+                             tw.gigradar.repository.DepositRepository deposits) {
         this.events = events;
         this.venues = venues;
         this.suppressions = suppressions;
         this.dedup = dedup;
+        this.deposits = deposits;
     }
 
     @Transactional(readOnly = true)
@@ -53,7 +56,7 @@ public class AdminEventService {
                 .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")) + "%";
         LocalDate since = from != null ? from : LocalDate.now().minusDays(7);
         Page<Event> result = events.adminSearch(since, pattern, showHidden, PageRequest.of(Math.max(page, 0), PAGE_SIZE));
-        return new AdminEventPage(result.getContent().stream().map(AdminEventOut::from).toList(),
+        return new AdminEventPage(result.getContent().stream().map(this::withDeposit).toList(),
                 result.getNumber(), result.getTotalPages(), result.getTotalElements());
     }
 
@@ -93,7 +96,7 @@ public class AdminEventService {
             event.getPerformers().addAll(lineup);
         }
         event.setAdminEdited(true);
-        return AdminEventOut.from(events.save(event));
+        return withDeposit(events.save(event));
     }
 
     public AdminEventOut setHidden(Integer eventId, boolean hidden) {
@@ -101,7 +104,7 @@ public class AdminEventService {
         if (hidden) suppressOriginal(event, "管理者隱藏");
         event.setHidden(hidden);
         event.setAdminEdited(true);
-        return AdminEventOut.from(event);
+        return withDeposit(event);
     }
 
     /** 爬蟲來的演出才需要擋：記下目前的場館＋日期＋時間（已經記過就不重複）。 */
@@ -124,5 +127,9 @@ public class AdminEventService {
 
     private static String blankToNull(String s) {
         return s == null || s.isBlank() ? null : s.strip();
+    }
+
+    private AdminEventOut withDeposit(Event e) {
+        return AdminEventOut.from(e, deposits.findByEventId(e.getId()).orElse(null));
     }
 }

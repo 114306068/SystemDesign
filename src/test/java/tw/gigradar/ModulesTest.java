@@ -97,6 +97,11 @@ class ModulesTest {
     }
 
     /** POST JSON 並檢查狀態碼 */
+    /** 付申請檔期的押金（申請的回應裡有 deposit）。 */
+    private void payDeposit(MockHttpSession who, JsonNode applied) throws Exception {
+        send(who, "/api/deposits/" + applied.at("/deposit/id").asInt() + "/mock-pay", Map.of(), status().isOk());
+    }
+
     private JsonNode send(MockHttpSession who, String url, Object body, ResultMatcher expect) throws Exception {
         return call(who, post(url), body, expect);
     }
@@ -364,9 +369,16 @@ class ModulesTest {
 
         Map<String, Object> bandForm = applyForm("霧島共演夜");
         bandForm.put("message", "想共演");
-        int r1 = send(band, "/api/slots/" + slotId + "/requests", bandForm, status().isCreated()).get("id").asInt();
+        JsonNode applied1 = send(band, "/api/slots/" + slotId + "/requests", bandForm, status().isCreated());
+        int r1 = applied1.get("id").asInt();
         send(band, "/api/slots/" + slotId + "/requests", applyForm("霧島共演夜"), status().isConflict()); // 不能重複申請
-        int r2 = send(folk, "/api/slots/" + slotId + "/requests", applyForm("民謠之夜"), status().isCreated()).get("id").asInt();
+        JsonNode applied2 = send(folk, "/api/slots/" + slotId + "/requests", applyForm("民謠之夜"), status().isCreated());
+        int r2 = applied2.get("id").asInt();
+        // 共演各付各的押金：即期 8000 ÷ 2 組 = 4000，押金 20% = 800
+        assertThat(applied1.at("/deposit/amount").asInt()).isEqualTo(800);
+        assertThat(applied2.at("/deposit/amount").asInt()).isEqualTo(800);
+        payDeposit(band, applied1);
+        payDeposit(folk, applied2);
 
         JsonNode a1 = send(venue2, "/api/requests/" + r1 + "/accept", null, status().isOk());
         assertThat(a1.get("final_rent").asInt()).isEqualTo(4000); // 即期 8000 ÷ 2 組
@@ -522,6 +534,10 @@ class ModulesTest {
         JsonNode created = send(band, "/api/events",
                 Map.of("title", "霧島樂隊 預購取貨測試場", "venue_id", venueId, "event_date", date, "start_time", "19:45"),
                 status().isCreated());
+        // 押金付款前演出不公開，也不能選為取貨場次
+        assertThat(fetch(null, "/api/performers/" + kirishima + "/events").findValuesAsText("id"))
+                .doesNotContain(created.get("id").asText());
+        payEventDeposit(band, created.get("id").asInt());
 
         // 發布者的表演者資料會掛在演出上，觀眾預購周邊時就能選這場取貨
         assertThat(fetch(null, "/api/performers/" + kirishima + "/events").findValuesAsText("id"))
@@ -909,6 +925,7 @@ class ModulesTest {
 
         JsonNode mine = send(band, applyUrl, applyForm("霧島冬季專場"), status().isCreated());
         int requestId = mine.get("id").asInt();
+        payDeposit(band, mine);
         assertThat(mine.at("/form/expected_audience").asInt()).isEqualTo(150);
 
         // 場地方看得到完整表單
@@ -1147,13 +1164,18 @@ class ModulesTest {
         // 準時付款：場地方看得到已付款、平台抽成與實收
         int paidSlot = send(venue, "/api/slots", slotOn(northShore, date, "14:00", "16:00"), status().isCreated())
                 .get("id").asInt();
-        int paidReq = send(band, "/api/slots/" + paidSlot + "/requests", applyForm("準時付款場"), status().isCreated())
-                .get("id").asInt();
+        JsonNode paidApplied = send(band, "/api/slots/" + paidSlot + "/requests", applyForm("準時付款場"),
+                status().isCreated());
+        int paidReq = paidApplied.get("id").asInt();
+        payDeposit(band, paidApplied);
         JsonNode accepted = send(venue, "/api/requests/" + paidReq + "/accept", null, status().isOk());
+        // 押金 4000（場租 20000 的 20%）抵扣場租，實付 16000，抽成仍以整筆場租計算
+        assertThat(accepted.at("/payment/deposit_credit").asInt()).isEqualTo(4000);
+        assertThat(accepted.at("/payment/amount_due").asInt()).isEqualTo(16000);
         java.time.LocalDateTime deadline = java.time.LocalDateTime.parse(accepted.get("payment_deadline").asText());
         assertThat(deadline).isAfter(java.time.LocalDateTime.now().plusDays(2).plusHours(23));
         assertThat(fetch(band, "/api/me/notifications").findValuesAsText("message"))
-                .anyMatch(m -> m.contains("已核准，請在") && m.contains("前付場租 NT$20000"));
+                .anyMatch(m -> m.contains("已核准，請在") && m.contains("前付場租 NT$16000（場租 NT$20000，已扣除押金）"));
 
         JsonNode mine = findById(fetch(band, "/api/me/requests"), paidReq);
         assertThat(mine.get("payment_deadline").asText()).isEqualTo(accepted.get("payment_deadline").asText());
@@ -1161,6 +1183,7 @@ class ModulesTest {
         JsonNode venueView = findById(fetch(venue, "/api/slots/" + paidSlot + "/requests"), paidReq);
         assertThat(venueView.at("/payment/payment_status").asText()).isEqualTo("paid");
         assertThat(venueView.at("/payment/commission_amount").asInt()).isEqualTo(2000);
+        assertThat(venueView.at("/deposit/status").asText()).isEqualTo("applied"); // 付清場租時押金抵扣
         assertThat(venueView.get("payment_deadline").isNull()).isTrue();
         assertThat(fetch(venue, "/api/me/notifications").findValuesAsText("message"))
                 .anyMatch(m -> m.contains("已付清場地租借") && m.contains("NT$20000"));
@@ -1168,8 +1191,10 @@ class ModulesTest {
         // 逾期未付：自動取消、檔期重新開放、演出下架，之後不能再付款
         int lateSlot = send(venue, "/api/slots", slotOn(northShore, date, "18:00", "20:00"), status().isCreated())
                 .get("id").asInt();
-        int lateReq = send(band, "/api/slots/" + lateSlot + "/requests", applyForm("逾期未付場"), status().isCreated())
-                .get("id").asInt();
+        JsonNode lateApplied = send(band, "/api/slots/" + lateSlot + "/requests", applyForm("逾期未付場"),
+                status().isCreated());
+        int lateReq = lateApplied.get("id").asInt();
+        payDeposit(band, lateApplied);
         send(venue, "/api/requests/" + lateReq + "/accept", null, status().isOk());
         JsonNode lateMine = findById(fetch(band, "/api/me/requests"), lateReq);
         int eventId = lateMine.get("event_id").asInt();
@@ -1182,6 +1207,9 @@ class ModulesTest {
         assertThat(cancelled.get("status").asText()).isEqualTo("cancelled");
         assertThat(cancelled.get("payment_expired").asBoolean()).isTrue();
         assertThat(cancelled.at("/payment/payment_status").asText()).isEqualTo("failed");
+        assertThat(cancelled.at("/deposit/status").asText()).isEqualTo("forfeited"); // 押金沒收，補償給場地方
+        assertThat(fetch(venue, "/api/me/notifications").findValuesAsText("message"))
+                .anyMatch(m -> m.contains("押金 NT$4000 補償給場館"));
         assertThat(fetch(null, "/api/slots/" + lateSlot).get("status").asText()).isEqualTo("open");
         assertThat(fetch(null, "/api/events").findValuesAsText("title")).doesNotContain("逾期未付場");
         send(band, "/api/payments/" + lateMine.at("/payment/id").asInt() + "/mock-pay", Map.of(), status().isConflict());
@@ -1192,12 +1220,180 @@ class ModulesTest {
         assertThat(findById(fetch(band, "/api/me/requests"), paidReq).get("status").asText()).isEqualTo("accepted");
         MockHttpSession other = registerPerformer("late-other@example.test");
         send(other, "/api/me/performer", Map.of("name", "接手樂團", "genre", "rock"), status().isCreated());
-        int otherReq = send(other, "/api/slots/" + lateSlot + "/requests", applyForm("接手場"), status().isCreated())
-                .get("id").asInt();
+        JsonNode otherApplied = send(other, "/api/slots/" + lateSlot + "/requests", applyForm("接手場"),
+                status().isCreated());
+        int otherReq = otherApplied.get("id").asInt();
+        assertThat(otherApplied.at("/deposit/status").asText()).isEqualTo("unpaid");
+        JsonNode notPaid = send(venue, "/api/requests/" + otherReq + "/accept", null, status().isConflict());
+        assertThat(notPaid.toString()).contains("主辦方還沒付押金");
+        payDeposit(other, otherApplied);
         send(venue, "/api/requests/" + otherReq + "/accept", null, status().isOk());
         JsonNode reused = fetch(null, "/api/events/" + eventId);   // 同一場演出換人重新上架
         assertThat(reused.get("title").asText()).isEqualTo("接手場");
         assertThat(reused.get("performers").findValuesAsText("name")).containsExactly("接手樂團");
+    }
+
+    // ---------- 押金 ----------
+
+    @Autowired
+    private tw.gigradar.service.DepositService depositService;
+
+    /** 付自行發布演出的押金（從「我的押金」找到這場演出的那筆）。 */
+    private JsonNode payEventDeposit(MockHttpSession who, int eventId) throws Exception {
+        JsonNode deposit = depositOfEvent(who, eventId);
+        return send(who, "/api/deposits/" + deposit.get("id").asInt() + "/mock-pay", Map.of(), status().isOk());
+    }
+
+    private JsonNode depositOfEvent(MockHttpSession who, int eventId) throws Exception {
+        for (JsonNode d : fetch(who, "/api/me/deposits")) {
+            if (d.get("event_id").asInt() == eventId) return d;
+        }
+        throw new AssertionError("找不到演出 " + eventId + " 的押金");
+    }
+
+    private JsonNode depositOf(MockHttpSession who, int requestId) throws Exception {
+        return findById(fetch(who, "/api/me/requests"), requestId).get("deposit");
+    }
+
+    private JsonNode applyTo(MockHttpSession who, int slotId, String title) throws Exception {
+        return send(who, "/api/slots/" + slotId + "/requests", applyForm(title), status().isCreated());
+    }
+
+    @Test
+    void slotDepositRefundedOrVoidedWhenApplicationDoesNotGoThrough() throws Exception {
+        int northShore = fetch(venue, "/api/venues/mine").get(0).get("id").asInt();
+        String date = LocalDate.now().plusDays(25).toString();
+        MockHttpSession other = registerPerformer("deposit-other@example.test");
+        send(other, "/api/me/performer", Map.of("name", "押金測試團", "genre", "rock"), status().isCreated());
+
+        // 申請時建立待付款押金：場租 20000 的 20%
+        int slotA = send(venue, "/api/slots", slotOn(northShore, date, "13:00", "14:00"), status().isCreated())
+                .get("id").asInt();
+        JsonNode bandA = applyTo(band, slotA, "押金 A");
+        assertThat(bandA.at("/deposit/amount").asInt()).isEqualTo(4000);
+        assertThat(bandA.at("/deposit/status").asText()).isEqualTo("unpaid");
+        assertThat(bandA.at("/deposit/pay_deadline").isNull()).isFalse();
+        // 別人不能付這筆押金，也看不出它存在
+        send(other, "/api/deposits/" + bandA.at("/deposit/id").asInt() + "/mock-pay", Map.of(), status().isNotFound());
+        // 模擬付款失敗：維持待付款，可以再付
+        assertThat(send(band, "/api/deposits/" + bandA.at("/deposit/id").asInt() + "/mock-pay",
+                Map.of("success", false), status().isOk()).get("status").asText()).isEqualTo("unpaid");
+        payDeposit(band, bandA);
+        assertThat(depositOf(band, bandA.get("id").asInt()).get("status").asText()).isEqualTo("held");
+        send(band, "/api/deposits/" + bandA.at("/deposit/id").asInt() + "/mock-pay", Map.of(), status().isConflict());
+
+        // 額滿自動婉拒：被婉拒的人押金退還；被核准的人押金繼續保管，等付場租時抵扣
+        JsonNode otherA = applyTo(other, slotA, "押金 A 對手");
+        payDeposit(other, otherA);
+        send(venue, "/api/requests/" + bandA.get("id").asInt() + "/accept", null, status().isOk());
+        assertThat(depositOf(other, otherA.get("id").asInt()).get("status").asText()).isEqualTo("refunded");
+        assertThat(depositOf(other, otherA.get("id").asInt()).get("note").asText()).isEqualTo("檔期已額滿");
+        assertThat(depositOf(band, bandA.get("id").asInt()).get("status").asText()).isEqualTo("held");
+        assertThat(fetch(other, "/api/me/notifications").findValuesAsText("message"))
+                .anyMatch(m -> m.contains("NT$4000 已退還（檔期已額滿）"));
+
+        // 場地方婉拒 → 退還
+        int slotB = send(venue, "/api/slots", slotOn(northShore, date, "15:00", "16:00"), status().isCreated())
+                .get("id").asInt();
+        JsonNode bandB = applyTo(band, slotB, "押金 B");
+        payDeposit(band, bandB);
+        send(venue, "/api/requests/" + bandB.get("id").asInt() + "/reject", null, status().isOk());
+        assertThat(depositOf(band, bandB.get("id").asInt()).get("status").asText()).isEqualTo("refunded");
+
+        // 檔期下架 → 退還；還沒付就自己取消 → 作廢
+        int slotC = send(venue, "/api/slots", slotOn(northShore, date, "17:00", "18:00"), status().isCreated())
+                .get("id").asInt();
+        JsonNode bandC = applyTo(band, slotC, "押金 C");
+        JsonNode otherC = applyTo(other, slotC, "押金 C 對手");
+        payDeposit(other, otherC);
+        send(band, "/api/requests/" + bandC.get("id").asInt() + "/cancel", null, status().isOk());
+        assertThat(depositOf(band, bandC.get("id").asInt()).get("status").asText()).isEqualTo("voided");
+        send(venue, "/api/slots/" + slotC + "/close", null, status().isOk());
+        assertThat(depositOf(other, otherC.get("id").asInt()).get("status").asText()).isEqualTo("refunded");
+
+        // 20 分鐘內沒付押金 → 作廢、申請自動取消，之後不能再付
+        int slotD = send(venue, "/api/slots", slotOn(northShore, date, "19:00", "20:00"), status().isCreated())
+                .get("id").asInt();
+        JsonNode bandD = applyTo(band, slotD, "押金 D");
+        depositService.settleDue(java.time.LocalDateTime.now().plusMinutes(19));
+        assertThat(depositOf(band, bandD.get("id").asInt()).get("status").asText()).isEqualTo("unpaid");
+        depositService.settleDue(java.time.LocalDateTime.now().plusMinutes(21));
+        JsonNode expired = findById(fetch(band, "/api/me/requests"), bandD.get("id").asInt());
+        assertThat(expired.get("status").asText()).isEqualTo("cancelled");
+        assertThat(expired.at("/deposit/status").asText()).isEqualTo("voided");
+        send(band, "/api/deposits/" + bandD.at("/deposit/id").asInt() + "/mock-pay", Map.of(), status().isConflict());
+        assertThat(fetch(band, "/api/me/notifications").findValuesAsText("message"))
+                .anyMatch(m -> m.contains("超過 20 分鐘未付押金，已自動取消"));
+
+        // 場地方看得到每筆申請的押金狀態
+        JsonNode venueView = findById(fetch(venue, "/api/slots/" + slotB + "/requests"), bandB.get("id").asInt());
+        assertThat(venueView.at("/deposit/status").asText()).isEqualTo("refunded");
+    }
+
+    @Test
+    void eventDepositKeepsEventPrivateUntilPaidAndCanBeForfeited() throws Exception {
+        int venueId = fetch(null, "/api/venues").get(0).get("id").asInt();
+        String date = LocalDate.now().plusDays(30).toString();
+
+        // 主辦方發布：先不公開，押金 NT$300 待付款
+        int eventId = send(band, "/api/events", Map.of("title", "押金測試演出", "venue_id", venueId,
+                "event_date", date, "start_time", "20:00"), status().isCreated()).get("id").asInt();
+        call(null, get("/api/events/" + eventId), null, status().isNotFound());
+        JsonNode deposit = depositOfEvent(band, eventId);
+        assertThat(deposit.get("amount").asInt()).isEqualTo(300);
+        assertThat(deposit.get("status").asText()).isEqualTo("unpaid");
+        assertThat(deposit.get("kind").asText()).isEqualTo("event_publish");
+
+        // 付款後公開；演出結束 3 天內還保管，之後退還
+        assertThat(payEventDeposit(band, eventId).get("status").asText()).isEqualTo("held");
+        assertThat(fetch(null, "/api/events/" + eventId).get("title").asText()).isEqualTo("押金測試演出");
+        LocalDate eventDate = LocalDate.parse(date);
+        depositService.settleDue(eventDate.plusDays(3).atTime(12, 0));
+        assertThat(depositOfEvent(band, eventId).get("status").asText()).isEqualTo("held");
+        depositService.settleDue(eventDate.plusDays(4).atTime(12, 0));
+        assertThat(depositOfEvent(band, eventId).get("status").asText()).isEqualTo("refunded");
+
+        // 20 分鐘內沒付：演出刪除、讓出時段，可以重新發布
+        Map<String, Object> second = Map.of("title", "沒付押金的演出", "venue_id", venueId,
+                "event_date", date, "start_time", "16:00");
+        int unpaidEvent = send(band, "/api/events", second, status().isCreated()).get("id").asInt();
+        int unpaidDeposit = depositOfEvent(band, unpaidEvent).get("id").asInt();
+        depositService.settleDue(java.time.LocalDateTime.now().plusMinutes(21));
+        call(null, get("/api/events/" + unpaidEvent), null, status().isNotFound());
+        assertThat(fetch(admin, "/api/admin/events?q=沒付押金").get("items")).isEmpty();
+        JsonNode voided = findById(fetch(band, "/api/me/deposits"), unpaidDeposit);
+        assertThat(voided.get("status").asText()).isEqualTo("voided");
+        assertThat(voided.get("label").asText()).contains("沒付押金的演出");
+        send(band, "/api/events", second, status().isCreated());
+
+        // 管理者判定不實活動：沒收押金並下架；一般帳號不能沒收
+        int fakeEvent = send(band, "/api/events", Map.of("title", "不實演出", "venue_id", venueId,
+                "event_date", date, "start_time", "22:00"), status().isCreated()).get("id").asInt();
+        payEventDeposit(band, fakeEvent);
+        JsonNode adminRow = fetch(admin, "/api/admin/events?q=不實演出").get("items").get(0);
+        assertThat(adminRow.at("/deposit/status").asText()).isEqualTo("held");
+        send(band, "/api/admin/events/" + fakeEvent + "/forfeit-deposit", Map.of(), status().isForbidden());
+        JsonNode forfeited = send(admin, "/api/admin/events/" + fakeEvent + "/forfeit-deposit",
+                Map.of("reason", "查無此演出"), status().isOk());
+        assertThat(forfeited.get("status").asText()).isEqualTo("forfeited");
+        assertThat(forfeited.get("note").asText()).isEqualTo("查無此演出");
+        call(null, get("/api/events/" + fakeEvent), null, status().isNotFound());
+        send(admin, "/api/admin/events/" + fakeEvent + "/forfeit-deposit", Map.of(), status().isConflict());
+        assertThat(fetch(band, "/api/me/notifications").findValuesAsText("message"))
+                .anyMatch(m -> m.contains("NT$300 已沒收，演出已下架（查無此演出）"));
+
+        // 管理者自己發布不用押金，直接公開
+        int adminEvent = send(admin, "/api/events", Map.of("title", "管理者發布", "venue_id", venueId,
+                "event_date", date, "start_time", "12:00"), status().isCreated()).get("id").asInt();
+        assertThat(fetch(null, "/api/events/" + adminEvent).get("title").asText()).isEqualTo("管理者發布");
+        assertThat(fetch(admin, "/api/me/deposits")).isEmpty();
+
+        // 月報表：押金另外列，不算平台收入
+        JsonNode report = fetch(admin, "/api/admin/reports/monthly");
+        assertThat(report.at("/deposits/collected_count").asInt()).isEqualTo(2);
+        assertThat(report.at("/deposits/collected_amount").asInt()).isEqualTo(600);
+        assertThat(report.at("/deposits/forfeited_amount").asInt()).isEqualTo(300);
+        assertThat(report.get("rows").findValuesAsText("txn_type")).doesNotContain("deposit");
     }
 
     private static JsonNode findById(JsonNode array, int id) {

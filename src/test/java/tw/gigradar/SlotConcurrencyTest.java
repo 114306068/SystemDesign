@@ -73,7 +73,11 @@ class SlotConcurrencyTest {
                     "event_title", "共演之夜", "expected_audience", 100, "performer_count", 4, "load_in_time", "16:00",
                     "ticket_price", 500, "tech_needs", "鼓組", "contact_name", "王小明", "contact_phone", "0912-345-678"));
             assertThat(r.getResponse().getStatus()).isEqualTo(201);
-            requestIds.add(json.readTree(r.getResponse().getContentAsString()).get("id").asInt());
+            JsonNode applied = json.readTree(r.getResponse().getContentAsString());
+            requestIds.add(applied.get("id").asInt());
+            // 付了押金場地方才能核准
+            assertThat(status(band, "/api/deposits/" + applied.at("/deposit/id").asInt() + "/mock-pay", Map.of()))
+                    .isEqualTo(200);
         }
 
         // 場地方同時按下 6 個「核准」

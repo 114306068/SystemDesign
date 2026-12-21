@@ -43,6 +43,10 @@ public class Transaction {
     @Column(precision = 5, scale = 4)
     private BigDecimal commissionRate;
 
+    /** 媒合場租：已付押金抵扣的金額（實付 = 場租 − 抵扣）；抽成仍以整筆場租計算 */
+    @Column(precision = 10, scale = 0)
+    private BigDecimal depositCredit;
+
     /** 平台收入 */
     @Column(nullable = false, precision = 10, scale = 0)
     private BigDecimal commissionAmount;
@@ -80,6 +84,10 @@ public class Transaction {
     public void setPromotion(Promotion promotion) { this.promotion = promotion; }
     public BigDecimal getGrossAmount() { return grossAmount; }
     public BigDecimal getCommissionRate() { return commissionRate; }
+    public BigDecimal getDepositCredit() { return depositCredit == null ? BigDecimal.ZERO : depositCredit; }
+    public void setDepositCredit(BigDecimal depositCredit) { this.depositCredit = depositCredit; }
+    /** 付款人實際要付的金額 */
+    public BigDecimal getAmountDue() { return grossAmount.subtract(getDepositCredit()); }
     public BigDecimal getCommissionAmount() { return commissionAmount; }
     public PaymentStatus getPaymentStatus() { return paymentStatus; }
     public void setPaymentStatus(PaymentStatus paymentStatus) { this.paymentStatus = paymentStatus; }

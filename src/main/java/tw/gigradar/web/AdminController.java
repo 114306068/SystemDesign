@@ -24,9 +24,11 @@ import tw.gigradar.service.AdminEventService;
 public class AdminController {
 
     private final AdminEventService adminEvents;
+    private final tw.gigradar.service.DepositService deposits;
 
-    public AdminController(AdminEventService adminEvents) {
+    public AdminController(AdminEventService adminEvents, tw.gigradar.service.DepositService deposits) {
         this.adminEvents = adminEvents;
+        this.deposits = deposits;
     }
 
     @GetMapping
@@ -48,6 +50,13 @@ public class AdminController {
     @Operation(summary = "隱藏演出（爬錯、重複、不是演出；爬蟲不會再加回來）")
     public AdminEventOut hide(@PathVariable int eventId) {
         return adminEvents.setHidden(eventId, true);
+    }
+
+    @PostMapping("/{eventId}/forfeit-deposit")
+    @Operation(summary = "判定為不實活動：沒收主辦方的演出押金並下架")
+    public tw.gigradar.dto.DepositOut forfeitDeposit(@PathVariable int eventId,
+                                                     @Valid @RequestBody(required = false) tw.gigradar.dto.AdminDtos.ForfeitRequest req) {
+        return deposits.forfeitEvent(eventId, req == null ? null : req.reason());
     }
 
     @PostMapping("/{eventId}/unhide")

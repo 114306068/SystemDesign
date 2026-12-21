@@ -35,16 +35,16 @@ public interface EventRepository extends JpaRepository<Event, Integer>, JpaSpeci
     @Query("select distinct e.genre from Event e where e.genre is not null order by e.genre")
     List<String> findDistinctGenres();
 
-    /** 某表演者今天以後的演出（預購周邊時選取貨場次）。 */
+    /** 某表演者今天以後的公開演出（預購周邊時選取貨場次）；隱藏的（下架、押金未付）不算。 */
     @Query("""
             select e from Event e join e.performers p
-            where p.id = :performerId and e.eventDate >= :from
+            where p.id = :performerId and e.eventDate >= :from and (e.hidden is null or e.hidden = false)
             order by e.eventDate, e.startTime""")
     List<Event> findUpcomingByPerformer(@Param("performerId") Integer performerId, @Param("from") LocalDate from);
 
     @Query("""
             select e from Event e join e.performers p
-            where p.id = :performerId and e.eventDate < :before
+            where p.id = :performerId and e.eventDate < :before and (e.hidden is null or e.hidden = false)
             order by e.eventDate desc, e.startTime desc""")
     List<Event> findPastByPerformer(@Param("performerId") Integer performerId, @Param("before") LocalDate before,
                                     org.springframework.data.domain.Pageable page);

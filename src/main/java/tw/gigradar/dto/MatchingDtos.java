@@ -69,7 +69,7 @@ public final class MatchingDtos {
     public record MyRequestOut(Integer id, String status, String message, BigDecimal finalRent,
                                LocalDateTime createdAt, SlotOut slot, Integer eventId, TransactionOut payment,
                                ApplicationForm form, long unreadMessages,
-                               LocalDateTime paymentDeadline, boolean paymentExpired) {
+                               LocalDateTime paymentDeadline, boolean paymentExpired, DepositOut deposit) {
         public static MyRequestOut from(MatchRequest r, Transaction payment) {
             return from(r, payment, 0);
         }
@@ -81,7 +81,12 @@ public final class MatchingDtos {
                     TransactionOut.fromNullable(payment), ApplicationForm.from(r), unreadMessages,
                     payment != null && payment.getPaymentStatus() == tw.gigradar.model.enums.PaymentStatus.paid
                             ? null : r.getRentPaymentDeadline(),
-                    r.isPaymentExpired());
+                    r.isPaymentExpired(), null);
+        }
+
+        public MyRequestOut withDeposit(tw.gigradar.model.Deposit d) {
+            return new MyRequestOut(id, status, message, finalRent, createdAt, slot, eventId, payment, form,
+                    unreadMessages, paymentDeadline, paymentExpired, DepositOut.fromNullable(d));
         }
     }
 }

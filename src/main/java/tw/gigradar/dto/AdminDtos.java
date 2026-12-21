@@ -13,13 +13,22 @@ public final class AdminDtos {
 
     private AdminDtos() {}
 
-    /** 後台列表多顯示：是否隱藏、是否已人工修正、資料來源。 */
-    public record AdminEventOut(EventOut event, boolean hidden, boolean adminEdited, String crawlSourceName) {
+    /** 後台列表多顯示：是否隱藏、是否已人工修正、資料來源、主辦方自行發布時的押金。 */
+    public record AdminEventOut(EventOut event, boolean hidden, boolean adminEdited, String crawlSourceName,
+                                tw.gigradar.dto.DepositOut deposit) {
         public static AdminEventOut from(Event e) {
+            return from(e, null);
+        }
+
+        public static AdminEventOut from(Event e, tw.gigradar.model.Deposit deposit) {
             return new AdminEventOut(EventOut.from(e), e.isHidden(), e.isAdminEdited(),
-                    e.getCrawlSource() != null ? e.getCrawlSource().getName() : null);
+                    e.getCrawlSource() != null ? e.getCrawlSource().getName() : null,
+                    tw.gigradar.dto.DepositOut.fromNullable(deposit));
         }
     }
+
+    /** 沒收演出押金的原因（可空白）。 */
+    public record ForfeitRequest(@Size(max = 150, message = "原因最多 150 字") String reason) {}
 
     public record AdminEventPage(List<AdminEventOut> items, int page, int totalPages, long total) {}
 

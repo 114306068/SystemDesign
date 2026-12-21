@@ -44,13 +44,16 @@ public class EventController {
     private final VenueRepository venues;
     private final BillingService billing;
     private final PerformerRepository performers;
+    private final tw.gigradar.service.DepositService deposits;
 
     public EventController(EventRepository events, VenueRepository venues, BillingService billing,
-                           PerformerRepository performers) {
+                           PerformerRepository performers,
+                           tw.gigradar.service.DepositService deposits) {
         this.events = events;
         this.venues = venues;
         this.billing = billing;
         this.performers = performers;
+        this.deposits = deposits;
     }
 
     public record EventCreate(
@@ -110,14 +113,15 @@ public class EventController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
-    @Operation(summary = "主辦方 / 表演者發布新演出資訊")
+    @Operation(summary = "主辦方 / 表演者發布新演出資訊（主辦方要付 NT$300 押金，付款後才公開，見 /api/me/deposits）")
     public EventOut create(@AuthenticationPrincipal AppUserDetails me,
                            @Valid @RequestBody EventCreate req) {
         if (me == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "請先登入");
         }
-        boolean isPerformerOrAdmin = me.getAuthorities().stream()
-                .anyMatch(a -> "ROLE_PERFORMER".equals(a.getAuthority()) || "ROLE_ADMIN".equals(a.getAuthority()));
+        boolean isAdmin = me.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+        boolean isPerformerOrAdmin = isAdmin || me.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_PERFORMER".equals(a.getAuthority()));
         if (!isPerformerOrAdmin) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "只有主辦方 / 表演者帳號可以發布演出");
         }
@@ -147,8 +151,12 @@ public class EventController {
         performers.findByUserId(me.getId()).filter(Performer::isClaimApproved)
                 .ifPresent(p -> event.getPerformers().add(p));
 
+        // 防止亂發活動：主辦方要先付押金，付款前演出不公開；20 分鐘內沒付就取消發布（管理者不用押金）
+        if (!isAdmin) event.setHidden(true);
         try {
-            return EventOut.from(events.saveAndFlush(event));
+            Event saved = events.saveAndFlush(event);
+            if (!isAdmin) deposits.requireForEvent(saved, me.getId());
+            return EventOut.from(saved);
         } catch (DataIntegrityViolationException e) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "該場館在此日期與時間已有演出排程，請調整時間");
         }

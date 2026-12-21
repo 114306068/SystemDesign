@@ -163,6 +163,7 @@
 
   <script src="nav.js"></script>
   <script src="chat.js"></script>
+  <script src="deposit.js"></script>
   <script>
     const statusEl = document.getElementById("status");
     const setupSection = document.getElementById("setup-venue-section");
@@ -474,18 +475,21 @@
             const statusLabel = { accepted: "已核准", rejected: "已婉拒",
               cancelled: a.payment_expired ? "逾期未付場租・已取消" : "主辦方已取消" }[st] || st;
             const rentInfo = venueRentHtml(a);
+            const dep = a.deposit;
+            const depositUnpaid = dep && dep.status === "unpaid";
             return `
               <li class="apply-item">
                 <span>
                   <strong>${esc(applicant)}</strong> 申請時段（${esc(a._slotDate)} ${esc(a._slotStart)}）<br>
                   ${a.message ? `<span class="muted">${esc(a.message)}</span>` : ""}
+                  ${dep ? `<div>${depositTagHtml(dep)}${dep.status === "forfeited" && dep.kind === "slot_application" ? "（補償給場館）" : ""}</div>` : ""}
                   ${rentInfo}
                   ${details}
                 </span>
                 <div class="actions">
                   ${
                     st === "pending"
-                      ? `<button type="button" onclick="decideRequest(${a.id}, 'accept')">核准租借</button>
+                      ? `<button type="button" onclick="decideRequest(${a.id}, 'accept')"${depositUnpaid ? ' disabled title="主辦方付押金後才能核准"' : ""}>${depositUnpaid ? "等主辦方付押金" : "核准租借"}</button>
                          <button type="button" class="secondary" onclick="decideRequest(${a.id}, 'reject')">婉拒</button>`
                       : `<span class="badge ${st === "accepted" ? "accepted" : "rejected"}">${statusLabel}</span>`
                   }
@@ -506,12 +510,13 @@
       const nt = (n) => `NT$${Number(n).toLocaleString("zh-TW")}`;
       const net = Number(p.gross_amount) - Number(p.commission_amount);
       const rate = `${Math.round(Number(p.commission_rate) * 1000) / 10}%`;
+      const credit = Number(p.deposit_credit || 0) > 0 ? `（含押金抵扣 ${nt(p.deposit_credit)}）` : "";
       if (p.payment_status === "paid") {
-        return `<div class="rent-summary paid">✓ 場租已付款 ${nt(p.gross_amount)}｜平台抽成 ${rate}（${nt(p.commission_amount)}）｜場館實收 <strong>${nt(net)}</strong></div>`;
+        return `<div class="rent-summary paid">✓ 場租已付款 ${nt(p.gross_amount)}${credit}｜平台抽成 ${rate}（${nt(p.commission_amount)}）｜場館實收 <strong>${nt(net)}</strong></div>`;
       }
       const d = a.payment_deadline ? new Date(String(a.payment_deadline).slice(0, 19) + "+08:00") : null;
       const when = d ? `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` : "";
-      return `<div class="rent-summary">待主辦方付場租 ${nt(p.gross_amount)}${when ? `（期限 ${when}，逾期自動取消並重新開放檔期）` : ""}｜付款後平台抽成 ${rate}，場館實收 ${nt(net)}</div>`;
+      return `<div class="rent-summary">待主辦方付場租 ${nt(p.gross_amount)}${credit}${when ? `（期限 ${when}，逾期自動取消並重新開放檔期，押金補償給場館）` : ""}｜付款後平台抽成 ${rate}，場館實收 ${nt(net)}</div>`;
     }
 
     async function decideRequest(requestId, action) {

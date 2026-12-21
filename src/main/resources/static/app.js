@@ -127,7 +127,7 @@ function paymentHtml(p) {
     return `<span class="muted">${badge('paid', PAY_LABEL)} NT$${money(p.gross_amount)}（${esc(p.payment_ref)}）</span>`;
   }
   return `<span>${p.payment_status === 'failed' ? badge('failed', PAY_LABEL) + ' ' : ''}
-    <button onclick="payNow(${p.id}, true)">付款 NT$${money(p.gross_amount)}</button>
+    <button onclick="payNow(${p.id}, true)">付款 NT$${money(p.amount_due ?? p.gross_amount)}</button>
     <button class="secondary" onclick="payNow(${p.id}, false)" title="模擬金流回傳失敗">模擬失敗</button></span>`;
 }
 

@@ -32,9 +32,28 @@ import tw.gigradar.service.Errors;
 public class BillingController {
 
     private final BillingService billing;
+    private final tw.gigradar.service.DepositService deposits;
 
-    public BillingController(BillingService billing) {
+    public BillingController(BillingService billing, tw.gigradar.service.DepositService deposits) {
         this.billing = billing;
+        this.deposits = deposits;
+    }
+
+    // ---------- 押金 ----------
+
+    @GetMapping("/me/deposits")
+    @Operation(summary = "我的押金（申請檔期、自行發布演出）")
+    public List<tw.gigradar.dto.DepositOut> myDeposits(@AuthenticationPrincipal AppUserDetails me) {
+        return deposits.mine(me);
+    }
+
+    @PostMapping("/deposits/{depositId}/mock-pay")
+    @Operation(summary = "模擬金流付押金（success=false 模擬失敗），20 分鐘內要付")
+    public tw.gigradar.dto.DepositOut payDeposit(@AuthenticationPrincipal AppUserDetails me,
+                                                 @PathVariable int depositId,
+                                                 @RequestBody(required = false) MockPayRequest req) {
+        boolean success = req == null || req.success() == null || req.success();
+        return deposits.pay(me, depositId, success);
     }
 
     // ---------- 5.3 付款 ----------

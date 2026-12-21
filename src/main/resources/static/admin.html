@@ -115,6 +115,7 @@
   </main>
 
   <script src="app.js"></script>
+  <script src="deposit.js"></script>
   <script>
     const $ = id => document.getElementById(id);
     const RULE_LABEL = { match: '媒合場租', merch: '周邊販售' };
@@ -162,7 +163,18 @@
                 <td>NT$${money(row.gross_amount)}</td><td>NT$${money(row.commission_amount)}</td></tr>`).join('')}</tbody>
           <tfoot><tr><td>合計</td><td></td><td>NT$${money(r.total_gross)}</td><td>NT$${money(r.total_commission)}</td></tr></tfoot>
         </table>
-        <p class="muted">只計算已付款的交易。本月還有 ${r.unpaid_count} 筆尚未付款。</p>`;
+        <p class="muted">只計算已付款的交易。本月還有 ${r.unpaid_count} 筆尚未付款。</p>
+        <h3>押金（不算平台收入）</h3>
+        <table class="report">
+          <thead><tr><th>項目</th><th>筆數</th><th>金額</th></tr></thead>
+          <tbody>
+            <tr><td>本月收到</td><td>${r.deposits.collected_count}</td><td>NT$${money(r.deposits.collected_amount)}</td></tr>
+            <tr><td>退還</td><td>${r.deposits.refunded_count}</td><td>NT$${money(r.deposits.refunded_amount)}</td></tr>
+            <tr><td>抵扣場租</td><td>${r.deposits.applied_count}</td><td>NT$${money(r.deposits.applied_amount)}</td></tr>
+            <tr><td>沒收</td><td>${r.deposits.forfeited_count}</td><td>NT$${money(r.deposits.forfeited_amount)}</td></tr>
+          </tbody>
+        </table>
+        <p class="muted">檔期押金沒收時補償給場地方；演出押金沒收是管理者判定為不實活動。</p>`;
     }
     $('report-form').addEventListener('submit', ev => { ev.preventDefault(); loadReport(); });
 
@@ -266,10 +278,13 @@
             ${it.crawl_source_name ? `<span class="badge">爬蟲</span>` : `<span class="badge">${esc(ev.source_type)}</span>`}
             ${it.admin_edited ? '<span class="badge approved">已人工修正</span>' : ''}
             ${it.hidden ? '<span class="badge failed">已隱藏</span>' : ''}
+            ${it.deposit ? `<br>${depositTagHtml(it.deposit)}` : ''}
           </span>
           <span class="actions">
             <button type="button" onclick="openEdit(${i})">修正</button>
             <button type="button" class="secondary" onclick="toggleHidden(${i})">${it.hidden ? '取消隱藏' : '隱藏'}</button>
+            ${it.deposit && it.deposit.status === 'held'
+              ? `<button type="button" class="danger" onclick="forfeitDeposit(${i})">沒收押金並下架</button>` : ''}
           </span>
         </li>`;
       }).join('') : emptyLi('沒有符合的演出');
@@ -287,6 +302,17 @@
       if (!it.hidden && !confirm(`確定要隱藏「${it.event.title}」嗎？\n前台不會再顯示，爬蟲也不會再加回來；之後可以取消隱藏。`)) return;
       try {
         await api(`/api/admin/events/${it.event.id}/${it.hidden ? 'unhide' : 'hide'}`, { method: 'POST' });
+      } catch (e) { alert(e.message); }
+      searchEvents(eventPage);
+    }
+
+    // 主辦方自行發布的演出經查為不實活動：沒收押金並下架
+    async function forfeitDeposit(i) {
+      const it = eventItems[i];
+      const reason = prompt(`確定「${it.event.title}」是不實活動嗎？\n會沒收主辦方的押金 NT$${money(it.deposit.amount)} 並下架演出，無法復原。\n\n請輸入原因（會通知主辦方）：`, '查無此演出');
+      if (reason === null) return;
+      try {
+        await api(`/api/admin/events/${it.event.id}/forfeit-deposit`, { method: 'POST', body: { reason } });
       } catch (e) { alert(e.message); }
       searchEvents(eventPage);
     }

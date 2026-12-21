@@ -40,6 +40,9 @@ import tw.gigradar.security.AppUserDetails;
  *
  * 共演檔期（max_performers &gt; 1）：每確認一組就把該團加進同一場演出；成交場租 = 實際場租 ÷ 組數。
  *
+ * <p>押金（{@link DepositService}）：申請時要付場租分攤額的 20%，付了場地方才能核准；
+ * 婉拒、額滿、下架、核准前取消就退還，付清場租時抵扣，核准後逾期沒付場租就沒收給場地方。
+ *
  * <p>申請、取消、確認、婉拒與逾期取消都會改到同一個檔期的名額，所以動手前先鎖住檔期（SELECT … FOR UPDATE），
  * 同一個檔期的這些操作就會一筆一筆來，例如場地方同時按兩個「核准」也不會超過名額。
  */
@@ -56,13 +59,16 @@ public class MatchingService {
     private final Guard guard;
     private final VenueCalendarService venueCalendar;
     private final MatchChatService chat;
+    private final DepositService deposits;
     @jakarta.persistence.PersistenceContext
     private jakarta.persistence.EntityManager entityManager;
 
     public MatchingService(VenueSlotRepository slots, MatchRequestRepository requests, EventRepository events,
                            TransactionRepository transactions, NotifyService notifyService, BillingService billing,
-                           Guard guard, VenueCalendarService venueCalendar, MatchChatService chat) {
+                           Guard guard, VenueCalendarService venueCalendar, MatchChatService chat,
+                           DepositService deposits) {
         this.chat = chat;
+        this.deposits = deposits;
         this.slots = slots;
         this.venueCalendar = venueCalendar;
         this.requests = requests;
@@ -113,7 +119,7 @@ public class MatchingService {
         VenueSlot slot = mySlot(me, slotId);
         if (slot.getStatus() != SlotStatus.open) throw conflict("只有開放中的檔期可以下架");
         slot.setStatus(SlotStatus.closed);
-        rejectPending(slot);
+        rejectPending(slot, "檔期已下架");
         return SlotOut.from(slot);
     }
 
@@ -123,7 +129,8 @@ public class MatchingService {
         return slots.findByVenueOwnerIdOrderBySlotDateAscStartTimeAsc(me.getId()).stream()
                 .map(s -> MySlotOut.from(s, requests.findBySlotIdOrderByCreatedAtAscIdAsc(s.getId()).stream()
                         .map(r -> MatchRequestOut.from(r, chat.unread(r, MatchMessage.Side.venue),
-                                transactions.findByMatchRequestId(r.getId()).orElse(null)))
+                                transactions.findByMatchRequestId(r.getId()).orElse(null))
+                                .withDeposit(deposits.ofRequest(r).orElse(null)))
                         .toList()))
                 .toList();
     }
@@ -134,7 +141,8 @@ public class MatchingService {
         VenueSlot slot = mySlot(me, slotId);
         return requests.findBySlotIdOrderByCreatedAtAscIdAsc(slot.getId()).stream()
                 .map(r -> MatchRequestOut.from(r, chat.unread(r, MatchMessage.Side.venue),
-                        transactions.findByMatchRequestId(r.getId()).orElse(null))).toList();
+                        transactions.findByMatchRequestId(r.getId()).orElse(null))
+                        .withDeposit(deposits.ofRequest(r).orElse(null))).toList();
     }
 
     // ---------- 3.3 表演者：申請 / 取消 ----------
@@ -151,7 +159,9 @@ public class MatchingService {
         MatchRequest r = new MatchRequest(slot, performer, blankToNull(req.message()));
         r.fillForm(req.eventTitle().strip(), req.expectedAudience(), req.performerCount(), req.loadInTime(),
                 req.ticketPrice(), blankToNull(req.techNeeds()), req.contactName().strip(), req.contactPhone().strip());
-        return MyRequestOut.from(requests.save(r), null);
+        requests.save(r);
+        Deposit deposit = deposits.requireForApplication(r, me.getId()); // 付押金後場地方才能核准
+        return MyRequestOut.from(r, null).withDeposit(deposit);
     }
 
     @Transactional(readOnly = true)
@@ -159,7 +169,7 @@ public class MatchingService {
         Performer performer = guard.myPerformer(me);
         return requests.findByPerformerIdOrderByCreatedAtDescIdDesc(performer.getId()).stream()
                 .map(r -> MyRequestOut.from(r, transactions.findByMatchRequestId(r.getId()).orElse(null),
-                        chat.unread(r, MatchMessage.Side.performer)))
+                        chat.unread(r, MatchMessage.Side.performer)).withDeposit(deposits.ofRequest(r).orElse(null)))
                 .toList();
     }
 
@@ -172,7 +182,8 @@ public class MatchingService {
         if (r.getStatus() != MatchStatus.pending) throw conflict("只有等待中的申請可以取消");
         r.setStatus(MatchStatus.cancelled);
         r.setDecidedAt(LocalDateTime.now());
-        return MyRequestOut.from(r, null);
+        deposits.release(r, "主辦方取消申請");
+        return MyRequestOut.from(r, null).withDeposit(deposits.ofRequest(r).orElse(null));
     }
 
     // ---------- 3.4 場地方：確認 / 婉拒，3.5 建立演出 ----------
@@ -181,6 +192,7 @@ public class MatchingService {
         MatchRequest r = pendingRequestOfMySlot(me, requestId);
         VenueSlot slot = r.getSlot();
         if (slot.getStatus() != SlotStatus.open) throw conflict("這個檔期已經額滿或下架");
+        deposits.checkPaidBeforeAccept(r);
 
         BigDecimal share = slot.getEffectiveRent()
                 .divide(BigDecimal.valueOf(slot.getMaxPerformers()), 0, RoundingMode.HALF_UP);
@@ -191,19 +203,21 @@ public class MatchingService {
         Event event = addToEvent(slot, r.getPerformer(), r.getEventTitle());
         if (requests.countBySlotIdAndStatus(slot.getId(), MatchStatus.accepted) >= slot.getMaxPerformers()) {
             slot.setStatus(SlotStatus.booked);
-            rejectPending(slot); // 額滿了，其他人的申請自動婉拒
+            rejectPending(slot, "檔期已額滿"); // 額滿了，其他人的申請自動婉拒、押金退還
         }
         notifyService.notifyFollowers(event); // 2.3 通知追蹤這個表演者 / 場館 / 風格的人
         var payment = billing.chargeMatch(r); // 5.1 建立場租交易（表演者付款，平台抽成）
-        notifyService.notifyRentDue(r);
-        return MatchRequestOut.from(r, 0, payment);
+        payment.setDepositCredit(deposits.heldAmount(r).min(share)); // 已付的押金抵扣場租
+        notifyService.notifyRentDue(r, payment.getAmountDue());
+        return MatchRequestOut.from(r, 0, payment).withDeposit(deposits.ofRequest(r).orElse(null));
     }
 
     public MatchRequestOut reject(AppUserDetails me, Integer requestId) {
         MatchRequest r = pendingRequestOfMySlot(me, requestId);
         r.setStatus(MatchStatus.rejected);
         r.setDecidedAt(LocalDateTime.now());
-        return MatchRequestOut.from(r);
+        deposits.release(r, "場地方婉拒");
+        return MatchRequestOut.from(r).withDeposit(deposits.ofRequest(r).orElse(null));
     }
 
     /** 3.5 第一組確認時建立演出；共演檔期之後確認的團加進同一場。 */
@@ -250,6 +264,7 @@ public class MatchingService {
             payment.setPaymentStatus(PaymentStatus.failed);
             r.setStatus(MatchStatus.cancelled);
             r.setPaymentExpired(true);
+            deposits.forfeit(r); // 押金沒收，補償給場地方
             VenueSlot slot = r.getSlot();
             Event event = slot.getEvent();
             if (event != null) {
@@ -266,10 +281,11 @@ public class MatchingService {
         return count;
     }
 
-    private void rejectPending(VenueSlot slot) {
+    private void rejectPending(VenueSlot slot, String reason) {
         for (MatchRequest other : requests.findBySlotIdAndStatus(slot.getId(), MatchStatus.pending)) {
             other.setStatus(MatchStatus.rejected);
             other.setDecidedAt(LocalDateTime.now());
+            deposits.release(other, reason);
         }
     }
 

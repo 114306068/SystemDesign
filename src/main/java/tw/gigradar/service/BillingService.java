@@ -17,6 +17,7 @@ import java.util.function.Predicate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tw.gigradar.dto.BillingDtos.CommissionRuleCreate;
+import tw.gigradar.dto.BillingDtos.DepositSummary;
 import tw.gigradar.dto.BillingDtos.MonthlyReport;
 import tw.gigradar.dto.BillingDtos.PromotionCreate;
 import tw.gigradar.dto.BillingDtos.PromotionOut;
@@ -57,10 +58,14 @@ public class BillingService {
     private final UserRepository users;
     private final Guard guard;
     private final NotifyService notifications;
+    private final DepositService deposits;
+    private final DepositRepository depositRecords;
 
     public BillingService(CommissionRuleRepository rules, TransactionRepository transactions,
                           PromotionRepository promotions, EventRepository events, UserRepository users, Guard guard,
-                          NotifyService notifications) {
+                          NotifyService notifications, DepositService deposits, DepositRepository depositRecords) {
+        this.deposits = deposits;
+        this.depositRecords = depositRecords;
         this.rules = rules;
         this.transactions = transactions;
         this.promotions = promotions;
@@ -115,6 +120,7 @@ public class BillingService {
         if (req.eventId() != null) {
             event = events.findById(req.eventId()).orElseThrow(() -> notFound("找不到這場演出"));
             if (!event.getPerformers().contains(performer)) throw forbidden("只能推廣自己的演出");
+            if (event.isHidden()) throw conflict("這場演出還沒公開（押金未付或已下架），不能推廣");
         }
         Promotion promotion = promotions.save(new Promotion(performer, event, req.startDate(), req.endDate()));
         // 曝光費全部是平台收入
@@ -175,7 +181,10 @@ public class BillingService {
                 order.setStatus(OrderStatus.paid);
                 notifications.notifyOrderPaid(order);
             }
-            if (match != null) notifications.notifyRentPaid(match, t);
+            if (match != null) {
+                deposits.applyToRent(match); // 押金抵扣場租
+                notifications.notifyRentPaid(match, t);
+            }
         } else {
             t.setPaymentStatus(PaymentStatus.failed); // 失敗可以再付一次
         }
@@ -234,7 +243,23 @@ public class BillingService {
             totalCommission = totalCommission.add(row.commissionAmount());
         }
         long unpaid = transactions.countUnpaid(PaymentStatus.paid, from, to);
-        return new MonthlyReport(month.toString(), rows, totalGross, totalCommission, unpaid);
+        return new MonthlyReport(month.toString(), rows, totalGross, totalCommission, unpaid,
+                depositSummary(from, to));
+    }
+
+    private DepositSummary depositSummary(LocalDateTime from, LocalDateTime to) {
+        Object[] collected = depositRecords.sumCollected(from, to).get(0);
+        Map<Deposit.Status, Object[]> settled = new EnumMap<>(Deposit.Status.class);
+        for (Object[] r : depositRecords.sumSettledByStatus(from, to)) settled.put((Deposit.Status) r[0], r);
+        Object[] none = {null, 0L, BigDecimal.ZERO};
+        Object[] refunded = settled.getOrDefault(Deposit.Status.refunded, none);
+        Object[] applied = settled.getOrDefault(Deposit.Status.applied, none);
+        Object[] forfeited = settled.getOrDefault(Deposit.Status.forfeited, none);
+        return new DepositSummary(
+                ((Number) collected[0]).longValue(), toDecimal(collected[1]),
+                ((Number) refunded[1]).longValue(), toDecimal(refunded[2]),
+                ((Number) applied[1]).longValue(), toDecimal(applied[2]),
+                ((Number) forfeited[1]).longValue(), toDecimal(forfeited[2]));
     }
 
     private static BigDecimal toDecimal(Object o) {

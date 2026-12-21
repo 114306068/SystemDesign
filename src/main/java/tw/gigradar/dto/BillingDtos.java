@@ -45,6 +45,12 @@ public final class BillingDtos {
     /** 5.4 月報表的一列：某一種交易已付款的筆數與金額。 */
     public record ReportRow(String txnType, long count, BigDecimal grossAmount, BigDecimal commissionAmount) {}
 
+    /** 押金不是平台收入，另外列：本月收到多少、退還多少、抵扣場租多少、沒收多少。 */
+    public record DepositSummary(long collectedCount, BigDecimal collectedAmount,
+                                 long refundedCount, BigDecimal refundedAmount,
+                                 long appliedCount, BigDecimal appliedAmount,
+                                 long forfeitedCount, BigDecimal forfeitedAmount) {}
+
     public record MonthlyReport(String month, List<ReportRow> rows, BigDecimal totalGross,
-                                BigDecimal totalCommission, long unpaidCount) {}
+                                BigDecimal totalCommission, long unpaidCount, DepositSummary deposits) {}
 }
