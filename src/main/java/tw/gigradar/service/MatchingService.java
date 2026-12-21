@@ -39,6 +39,9 @@ import tw.gigradar.security.AppUserDetails;
  * </pre>
  *
  * 共演檔期（max_performers &gt; 1）：每確認一組就把該團加進同一場演出；成交場租 = 實際場租 ÷ 組數。
+ *
+ * <p>申請、取消、確認、婉拒與逾期取消都會改到同一個檔期的名額，所以動手前先鎖住檔期（SELECT … FOR UPDATE），
+ * 同一個檔期的這些操作就會一筆一筆來，例如場地方同時按兩個「核准」也不會超過名額。
  */
 @Service
 @Transactional
@@ -53,6 +56,8 @@ public class MatchingService {
     private final Guard guard;
     private final VenueCalendarService venueCalendar;
     private final MatchChatService chat;
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
 
     public MatchingService(VenueSlotRepository slots, MatchRequestRepository requests, EventRepository events,
                            TransactionRepository transactions, NotifyService notifyService, BillingService billing,
@@ -136,7 +141,7 @@ public class MatchingService {
 
     public MyRequestOut apply(AppUserDetails me, Integer slotId, ApplyRequest req) {
         Performer performer = guard.myPerformer(me);
-        VenueSlot slot = findSlot(slotId);
+        VenueSlot slot = lockSlot(findSlot(slotId));
         if (slot.getStatus() != SlotStatus.open) throw conflict("這個檔期已經不開放申請");
         if (slot.getSlotDate().isBefore(LocalDate.now())) throw conflict("這個檔期已經過了");
         if (slot.getApplyDeadline() != null && LocalDateTime.now().isAfter(slot.getApplyDeadline())) {
@@ -163,6 +168,7 @@ public class MatchingService {
         MatchRequest r = requests.findById(requestId)
                 .filter(x -> x.getPerformer().getId().equals(performer.getId()))
                 .orElseThrow(() -> notFound("找不到這筆申請"));
+        lockSlotOf(r);
         if (r.getStatus() != MatchStatus.pending) throw conflict("只有等待中的申請可以取消");
         r.setStatus(MatchStatus.cancelled);
         r.setDecidedAt(LocalDateTime.now());
@@ -238,6 +244,8 @@ public class MatchingService {
             if (deadline == null || !now.isAfter(deadline)) continue;
             var payment = transactions.findByMatchRequestId(r.getId()).orElse(null);
             if (payment == null || payment.getPaymentStatus() == PaymentStatus.paid) continue;
+            lockSlotOf(r);
+            if (r.getStatus() != MatchStatus.accepted) continue;
 
             payment.setPaymentStatus(PaymentStatus.failed);
             r.setStatus(MatchStatus.cancelled);
@@ -268,6 +276,7 @@ public class MatchingService {
     private MatchRequest pendingRequestOfMySlot(AppUserDetails me, Integer requestId) {
         MatchRequest r = requests.findById(requestId).orElseThrow(() -> notFound("找不到這筆申請"));
         guard.myApprovedVenue(me, r.getSlot().getVenue().getId());
+        lockSlotOf(r); // 等前一個核准做完，再看這筆申請是不是已經因額滿被婉拒
         if (r.getStatus() != MatchStatus.pending) throw conflict("這筆申請已經處理過了");
         return r;
     }
@@ -276,6 +285,21 @@ public class MatchingService {
         VenueSlot slot = findSlot(slotId);
         guard.myApprovedVenue(me, slot.getVenue().getId());
         return slot;
+    }
+
+    /** 鎖住檔期並重新讀取；同一個交易裡已經鎖過就不再鎖。 */
+    private VenueSlot lockSlot(VenueSlot slot) {
+        if (entityManager.getLockMode(slot) != jakarta.persistence.LockModeType.PESSIMISTIC_WRITE) {
+            entityManager.flush(); // refresh 會丟掉還沒寫進資料庫的修改，先寫進去
+            entityManager.refresh(slot, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        }
+        return slot;
+    }
+
+    /** 鎖住申請所屬的檔期，再重新讀取這筆申請（拿鎖的期間別人可能已經改過它）。 */
+    private void lockSlotOf(MatchRequest r) {
+        lockSlot(r.getSlot());
+        entityManager.refresh(r);
     }
 
     private VenueSlot findSlot(Integer slotId) {
